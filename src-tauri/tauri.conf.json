@@ -1,0 +1,74 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FloatingAX",
+  "version": "0.2.0",
+  "identifier": "com.alexp.floatingax",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "capsule",
+        "title": "FloatingAX Capsule",
+        "url": "index.html?view=capsule",
+        "width": 360,
+        "height": 96,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false
+      },
+      {
+        "label": "games",
+        "title": "FloatingAX Games Hub",
+        "url": "index.html?view=games",
+        "width": 760,
+        "height": 490,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPDATA/FloatingAX/**",
+          "$APPDATA/GlassDock/**",
+          "$CONFIG/FloatingAX/**",
+          "$CONFIG/GlassDock/**",
+          "$LOCALAPPDATA/FloatingAX/**",
+          "$LOCALAPPDATA/GlassDock/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "AlexP",
+    "copyright": "Copyright © 2026 AlexP",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  }
+}
