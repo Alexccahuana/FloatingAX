@@ -192,6 +192,11 @@ export const GamesHubView: React.FC = () => {
   const [syncingSteam, setSyncingSteam] = useState<boolean>(false);
   const [refreshingAllCovers, setRefreshingAllCovers] = useState<boolean>(false);
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const [brokenPaths, setBrokenPaths] = useState<Record<string, true>>({});
+  const markPathBroken = (path?: string | null) => {
+    if (!path) return;
+    setBrokenPaths((prev) => (prev[path] ? prev : { ...prev, [path]: true }));
+  };
 
   const [hoveredGameId, setHoveredGameId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -905,18 +910,32 @@ export const GamesHubView: React.FC = () => {
               const effectiveTop =
                 topBadge === "PORT" && bottomBadge === "PORT" ? "" : topBadge;
 
+              const validCoverPath =
+                game.coverPath && !brokenPaths[game.coverPath]
+                  ? game.coverPath
+                  : null;
+              const validBox3dPath =
+                game.box3dCoverPath && !brokenPaths[game.box3dCoverPath]
+                  ? game.box3dCoverPath
+                  : null;
+              const validBackPath =
+                game.backCoverPath && !brokenPaths[game.backCoverPath]
+                  ? game.backCoverPath
+                  : null;
+
               const hasBackFlip =
-                hubHoverBackCover && Boolean(game.backCoverPath);
+                hubHoverBackCover && Boolean(validBackPath);
 
               const renderFrontMedia = () => (
                 <>
-                  {game.coverPath ? (
+                  {validCoverPath ? (
                     <img
-                      src={convertFileSrc(game.coverPath)}
+                      src={convertFileSrc(validCoverPath)}
                       alt={game.name}
                       loading="lazy"
                       decoding="async"
                       draggable={false}
+                      onError={() => markPathBroken(validCoverPath)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -995,7 +1014,7 @@ export const GamesHubView: React.FC = () => {
                     <Info className="w-3 h-3" />
                   </button>
                   {hubBox3d ? (
-                    game.box3dCoverPath ? (
+                    validBox3dPath ? (
                       /* Real LaunchBox Transparent Box-3D Physical Case PNG */
                       <div className="game-card-scene relative w-[114px] h-[164px] flex items-center justify-center">
                         <div
@@ -1005,23 +1024,25 @@ export const GamesHubView: React.FC = () => {
                         >
                           <div className="card-face !bg-transparent !border-0 !shadow-none flex items-center justify-center p-0.5">
                             <img
-                              src={convertFileSrc(game.box3dCoverPath)}
+                              src={convertFileSrc(validBox3dPath)}
                               alt={game.name}
                               loading="lazy"
                               decoding="async"
                               draggable={false}
+                              onError={() => markPathBroken(validBox3dPath)}
                               className="max-w-full max-h-full object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.72)] transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-[1.03]"
                             />
                           </div>
 
-                          {hasBackFlip && game.backCoverPath && (
+                          {hasBackFlip && validBackPath && (
                             <div className="card-face card-face-back bg-[#111622] border border-white/30 shadow-[0_10px_24px_rgba(0,0,0,0.65)]">
                               <img
-                                src={convertFileSrc(game.backCoverPath)}
+                                src={convertFileSrc(validBackPath)}
                                 alt={`${game.name} contraportada`}
                                 loading="lazy"
                                 decoding="async"
                                 draggable={false}
+                                onError={() => markPathBroken(validBackPath)}
                                 className="w-full h-full object-cover"
                               />
                             </div>
@@ -1074,13 +1095,14 @@ export const GamesHubView: React.FC = () => {
 
                         {/* Back Cover */}
                         <div className="box3d-face-back bg-gradient-to-b from-[#181f30] to-[#0c1019] border border-white/20 shadow-xl">
-                          {game.backCoverPath ? (
+                          {validBackPath ? (
                             <img
-                              src={convertFileSrc(game.backCoverPath)}
+                              src={convertFileSrc(validBackPath)}
                               alt={`${game.name} contraportada`}
                               loading="lazy"
                               decoding="async"
                               draggable={false}
+                              onError={() => markPathBroken(validBackPath)}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -1117,14 +1139,15 @@ export const GamesHubView: React.FC = () => {
                           {renderFrontMedia()}
                         </div>
 
-                        {hasBackFlip && game.backCoverPath && (
+                        {hasBackFlip && validBackPath && (
                           <div className="card-face card-face-back bg-[#111622] border border-white/30 shadow-[0_10px_24px_rgba(0,0,0,0.6)]">
                             <img
-                              src={convertFileSrc(game.backCoverPath)}
+                              src={convertFileSrc(validBackPath)}
                               alt={`${game.name} contraportada`}
                               loading="lazy"
                               decoding="async"
                               draggable={false}
+                              onError={() => markPathBroken(validBackPath)}
                               className="w-full h-full object-cover"
                             />
                           </div>

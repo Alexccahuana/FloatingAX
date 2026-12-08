@@ -1,5 +1,7 @@
 use crate::config::GameEntry;
-use crate::covers::{cache_cover_from_file, cache_cover_from_url};
+use crate::covers::{
+    cache_cover_from_file, cache_cover_from_url, fetch_steam_vertical_cover_urls,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -206,7 +208,11 @@ fn resolve_steam_cover(steam_root: &Path, app_id: u32) -> Option<String> {
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_lowercase();
-                if fname == "library_600x900.jpg" || fname == "library_600x900.png" {
+                if fname == "library_600x900.jpg"
+                    || fname == "library_600x900.png"
+                    || fname == "library_capsule.jpg"
+                    || fname == "library_capsule.png"
+                {
                     best_match = Some(p.to_path_buf());
                     break;
                 }
@@ -224,8 +230,21 @@ fn resolve_steam_cover(steam_root: &Path, app_id: u32) -> Option<String> {
         }
     }
 
-    // 4. Fallback to official Steam CDN
+    // 4. Fallback to official Steam CDN (hashed modern assets + classic fallback)
+    resolve_steam_cdn_cover(app_id, &cache_key)
+}
+
+fn resolve_steam_cdn_cover(app_id: u32, cache_key: &str) -> Option<String> {
+    if let Some(hashed_url) = fetch_steam_vertical_cover_urls(&[app_id]).remove(&app_id) {
+        if let Ok(saved) = cache_cover_from_url(&hashed_url, Some(cache_key)) {
+            return Some(saved);
+        }
+    }
     for cdn_url in [
+        format!(
+            "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900.jpg",
+            app_id
+        ),
         format!(
             "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900.jpg",
             app_id
@@ -235,36 +254,21 @@ fn resolve_steam_cover(steam_root: &Path, app_id: u32) -> Option<String> {
             app_id
         ),
     ] {
-        if let Ok(saved) = cache_cover_from_url(&cdn_url, Some(&cache_key)) {
+        if let Ok(saved) = cache_cover_from_url(&cdn_url, Some(cache_key)) {
             return Some(saved);
         }
     }
-
     None
 }
 
-/// Resolves a Steam vertical cover (`library_600x900.jpg`) using local Steam cache if installed,
-/// or directly via Steam's official CDN (used when importing Steam `.url` shortcuts manually).
+/// Resolves a Steam vertical cover (`library_600x900.jpg` / `library_capsule.jpg`) using local
+/// Steam cache if installed, or directly via Steam's official CDN (used when importing Steam `.url` shortcuts manually).
 pub fn resolve_steam_cover_standalone(app_id: u32) -> Option<String> {
     if let Some(root) = find_steam_root() {
         return resolve_steam_cover(&root, app_id);
     }
     let cache_key = format!("steam_app_{}", app_id);
-    for cdn_url in [
-        format!(
-            "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900.jpg",
-            app_id
-        ),
-        format!(
-            "https://steamcdn-a.akamaihd.net/steam/apps/{}/library_600x900.jpg",
-            app_id
-        ),
-    ] {
-        if let Ok(saved) = cache_cover_from_url(&cdn_url, Some(&cache_key)) {
-            return Some(saved);
-        }
-    }
-    None
+    resolve_steam_cdn_cover(app_id, &cache_key)
 }
 
 /// Scans all installed Steam libraries on Windows and returns normalized `GameEntry` items.

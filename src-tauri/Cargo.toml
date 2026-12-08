@@ -1,6 +1,6 @@
 [package]
 name = "floatingax"
-version = "0.2.0"
+version = "0.2.1"
 description = "FloatingAX — Ultra-lightweight floating glass launcher for Windows 11 by AlexP"
 authors = ["AlexP"]
 edition = "2021"

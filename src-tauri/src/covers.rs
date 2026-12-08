@@ -2,7 +2,7 @@ use crate::config::{app_data_root, backgrounds_cache_dir, normalize_path_string,
 use image::{imageops::FilterType, DynamicImage, ImageFormat};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -183,6 +183,28 @@ const STRICT_MATCH: u32 = 75;
 
 // -------------------- IMAGE CACHE --------------------
 
+fn is_valid_cached_image(path: &Path) -> bool {
+    fs::metadata(path).map(|m| m.len() >= 256).unwrap_or(false)
+}
+
+fn finalize_atomic_cache_write(tmp: &Path, dest: &Path) -> Result<String, String> {
+    if !is_valid_cached_image(tmp) {
+        let _ = fs::remove_file(tmp);
+        return Err("La imagen generada quedó vacía o corrupta.".to_string());
+    }
+    fs::rename(tmp, dest)
+        .or_else(|_| {
+            fs::copy(tmp, dest).map(|_| {
+                let _ = fs::remove_file(tmp);
+            })
+        })
+        .map_err(|e| {
+            let _ = fs::remove_file(tmp);
+            format!("No se pudo guardar imagen en caché: {e}")
+        })?;
+    Ok(normalize_path_string(dest))
+}
+
 pub fn save_optimized_image_max_width(
     img: DynamicImage,
     dest: &Path,
@@ -200,15 +222,19 @@ pub fn save_optimized_image_max_width(
         img
     };
 
+    let tmp = dest.with_extension("jpg.tmp");
     let rgb = resized.to_rgb8();
-    let mut out_file =
-        fs::File::create(dest).map_err(|e| format!("No se pudo crear portada en caché: {e}"))?;
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out_file, 88);
-    encoder
-        .encode_image(&rgb)
-        .map_err(|e| format!("Error codificando portada JPEG: {e}"))?;
+    {
+        let mut out_file =
+            fs::File::create(&tmp).map_err(|e| format!("No se pudo crear portada en caché: {e}"))?;
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out_file, 88);
+        if let Err(e) = encoder.encode_image(&rgb) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Error codificando portada JPEG: {e}"));
+        }
+    }
 
-    Ok(normalize_path_string(dest))
+    finalize_atomic_cache_write(&tmp, dest)
 }
 
 pub fn save_optimized_cover(img: DynamicImage, dest: &Path) -> Result<String, String> {
@@ -232,13 +258,18 @@ pub fn save_optimized_png_max_width(
         img
     };
 
-    let mut out_file =
-        fs::File::create(dest).map_err(|e| format!("No se pudo crear PNG en caché: {e}"))?;
-    resized
-        .write_to(&mut out_file, ImageFormat::Png)
-        .map_err(|e| format!("Error codificando caja 3D PNG: {e}"))?;
+    let tmp = dest.with_extension("png.tmp");
+    let rgba = DynamicImage::ImageRgba8(resized.to_rgba8());
+    {
+        let mut out_file =
+            fs::File::create(&tmp).map_err(|e| format!("No se pudo crear PNG en caché: {e}"))?;
+        if let Err(e) = rgba.write_to(&mut out_file, ImageFormat::Png) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Error codificando caja 3D PNG: {e}"));
+        }
+    }
 
-    Ok(normalize_path_string(dest))
+    finalize_atomic_cache_write(&tmp, dest)
 }
 
 pub fn cache_png_from_url_max_width(
@@ -259,8 +290,11 @@ pub fn cache_png_from_url_max_width(
         None => png_filename(trimmed),
     };
     let dest = covers_cache_dir().join(fname);
-    if deterministic_key.is_some() && dest.exists() {
+    if deterministic_key.is_some() && is_valid_cached_image(&dest) {
         return Ok(normalize_path_string(&dest));
+    }
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
     }
 
     let client = http_client()?;
@@ -354,8 +388,11 @@ pub fn cache_cover_from_file(
         None => cover_filename(&src_path.to_string_lossy()),
     };
     let dest = covers_cache_dir().join(fname);
-    if deterministic_key.is_some() && dest.exists() {
+    if deterministic_key.is_some() && is_valid_cached_image(&dest) {
         return Ok(normalize_path_string(&dest));
+    }
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
     }
 
     let bytes = fs::read(src_path).map_err(|e| format!("No se pudo leer imagen local: {e}"))?;
@@ -391,8 +428,11 @@ pub fn cache_image_from_url_max_width(
         None => cover_filename(trimmed),
     };
     let dest = covers_cache_dir().join(fname);
-    if deterministic_key.is_some() && dest.exists() {
+    if deterministic_key.is_some() && is_valid_cached_image(&dest) {
         return Ok(normalize_path_string(&dest));
+    }
+    if dest.exists() {
+        let _ = fs::remove_file(&dest);
     }
 
     let client = http_client()?;
@@ -1429,6 +1469,117 @@ struct SteamStoreSearchResp {
 struct SteamStoreItem {
     id: u32,
     name: String,
+    #[serde(default)]
+    tiny_image: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SteamBrowseEnvelope {
+    response: Option<SteamBrowseResponse>,
+}
+
+#[derive(Deserialize)]
+struct SteamBrowseResponse {
+    #[serde(default)]
+    store_items: Vec<SteamBrowseItem>,
+}
+
+#[derive(Deserialize)]
+struct SteamBrowseItem {
+    #[serde(default)]
+    appid: u32,
+    #[serde(default)]
+    assets: Option<SteamBrowseAssets>,
+}
+
+#[derive(Deserialize)]
+struct SteamBrowseAssets {
+    #[serde(default)]
+    asset_url_format: Option<String>,
+    #[serde(default)]
+    library_capsule: Option<String>,
+    #[serde(default)]
+    library_capsule_2x: Option<String>,
+    #[serde(default)]
+    main_capsule: Option<String>,
+    #[serde(default)]
+    header: Option<String>,
+}
+
+/// Resolves exact hashed Steam CDN vertical cover URLs for one or more AppIDs via `IStoreBrowseService`.
+pub fn fetch_steam_vertical_cover_urls(app_ids: &[u32]) -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    if app_ids.is_empty() {
+        return out;
+    }
+    let Ok(client) = http_client() else {
+        return out;
+    };
+
+    let ids_json: Vec<serde_json::Value> = app_ids
+        .iter()
+        .map(|id| serde_json::json!({ "appid": id }))
+        .collect();
+    let payload = serde_json::json!({
+        "ids": ids_json,
+        "context": { "country_code": "US" },
+        "data_request": { "include_assets": true }
+    })
+    .to_string();
+
+    let url = format!(
+        "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={}",
+        urlencoding::encode(&payload)
+    );
+    let Ok(resp) = client.get(&url).send() else {
+        return out;
+    };
+    let Ok(parsed) = resp.json::<SteamBrowseEnvelope>() else {
+        return out;
+    };
+    let Some(items) = parsed.response.map(|r| r.store_items) else {
+        return out;
+    };
+
+    for item in items {
+        if item.appid == 0 {
+            continue;
+        }
+        let Some(assets) = item.assets else {
+            continue;
+        };
+        let Some(fmt) = assets
+            .asset_url_format
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let best_file = [
+            assets.library_capsule.as_deref(),
+            assets.library_capsule_2x.as_deref(),
+            assets.main_capsule.as_deref(),
+            assets.header.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty());
+
+        if let Some(file) = best_file {
+            let rel = fmt
+                .replace("${FILENAME}", file)
+                .trim_start_matches('/')
+                .to_string();
+            out.insert(
+                item.appid,
+                format!("https://shared.fastly.steamstatic.com/store_item_assets/{rel}"),
+            );
+        }
+    }
+
+    out
 }
 
 pub fn search_steam_store_covers(query: &str) -> Vec<CoverCandidate> {
@@ -1450,24 +1601,29 @@ pub fn search_steam_store_covers(query: &str) -> Vec<CoverCandidate> {
         return Vec::new();
     };
 
-    parsed
-        .items
+    let items: Vec<SteamStoreItem> = parsed.items.into_iter().take(8).collect();
+    let app_ids: Vec<u32> = items.iter().map(|i| i.id).collect();
+    let resolved_urls = fetch_steam_vertical_cover_urls(&app_ids);
+
+    items
         .into_iter()
-        .take(6)
-        .map(|item| {
-            let vertical = format!(
-                "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/library_600x900.jpg",
-                item.id
-            );
-            CoverCandidate {
+        .filter_map(|item| {
+            let url = resolved_urls.get(&item.id).cloned().or_else(|| {
+                item.tiny_image
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+            })?;
+            Some(CoverCandidate {
                 id: format!("steam_{}", item.id),
                 title: item.name,
                 source: "Steam".to_string(),
-                thumb_url: vertical.clone(),
-                full_url: vertical,
+                thumb_url: url.clone(),
+                full_url: url,
                 detected_console: None,
                 details_slug: None,
-            }
+            })
         })
         .collect()
 }

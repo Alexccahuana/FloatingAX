@@ -35,6 +35,7 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
   const [searching, setSearching] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [brokenIds, setBrokenIds] = useState<Record<string, true>>({});
 
   const runSearch = useCallback(
     async (q: string, slot: "front" | "box3d") => {
@@ -42,6 +43,7 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
       if (!trimmed) return;
       setSearching(true);
       setStatusMsg(null);
+      setBrokenIds({});
       try {
         const list =
           slot === "box3d"
@@ -348,7 +350,9 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-4 gap-3">
-              {candidates.map((cand) => (
+              {candidates
+                .filter((cand) => !brokenIds[cand.id])
+                .map((cand) => (
                 <button
                   key={cand.id}
                   type="button"
@@ -360,6 +364,9 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
                     src={cand.thumbUrl}
                     alt={cand.title}
                     loading="lazy"
+                    onError={() =>
+                      setBrokenIds((prev) => ({ ...prev, [cand.id]: true }))
+                    }
                     className={`w-full h-full transition-transform duration-200 group-hover:scale-105 ${
                       targetSlot === "box3d" ? "object-contain p-1.5" : "object-cover"
                     }`}

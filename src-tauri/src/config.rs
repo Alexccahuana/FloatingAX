@@ -325,6 +325,34 @@ fn migrate_legacy_glassdock_if_needed() {
     }
 }
 
+fn clear_if_corrupt_image(slot: &mut Option<String>) -> bool {
+    let Some(ref raw) = *slot else {
+        return false;
+    };
+    let p = Path::new(raw);
+    let valid = fs::metadata(p).map(|m| m.len() >= 256).unwrap_or(false);
+    if valid {
+        return false;
+    }
+    if p.exists() {
+        let _ = fs::remove_file(p);
+    }
+    *slot = None;
+    true
+}
+
+fn sanitize_game_cache_paths(cfg: &mut AppConfig) -> bool {
+    let mut changed = false;
+    for g in &mut cfg.games {
+        changed |= clear_if_corrupt_image(&mut g.cover_path);
+        changed |= clear_if_corrupt_image(&mut g.back_cover_path);
+        changed |= clear_if_corrupt_image(&mut g.spine_cover_path);
+        changed |= clear_if_corrupt_image(&mut g.box3d_cover_path);
+        changed |= clear_if_corrupt_image(&mut g.banner_path);
+    }
+    changed
+}
+
 pub fn load_or_init_config<F>(seed_fn: F) -> AppConfig
 where
     F: FnOnce(&mut AppConfig),
@@ -334,7 +362,10 @@ where
     let path = config_file_path();
     if path.exists() {
         if let Ok(raw) = fs::read_to_string(&path) {
-            if let Ok(cfg) = serde_json::from_str::<AppConfig>(&raw) {
+            if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&raw) {
+                if sanitize_game_cache_paths(&mut cfg) {
+                    let _ = save_config(&cfg);
+                }
                 return cfg;
             }
         }
