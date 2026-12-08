@@ -11,6 +11,7 @@ mod shortcuts;
 mod start_menu;
 mod state;
 mod steam;
+mod updater;
 mod window_effects;
 
 use cli::{parse_cli_args, LaunchTarget};
@@ -22,9 +23,9 @@ use covers::{
     auto_fetch_cover_and_console, cache_background_from_file, cache_cover_from_bytes,
     cache_cover_from_file, cache_cover_from_url, cache_png_from_bytes_max_width,
     cache_png_from_file_max_width, cache_png_from_url_max_width, fetch_and_cache_launchbox_bundle,
-    normalize_search_query, search_launchbox_box3d_covers, search_launchbox_covers,
-    search_steam_store_covers, search_steamgriddb_covers, translate_metadata_to_spanish,
-    CoverCandidate,
+    normalize_search_query, search_epic_store_covers, search_launchbox_box3d_covers,
+    search_launchbox_covers, search_steam_store_covers, search_steamgriddb_covers,
+    translate_metadata_to_spanish, CoverCandidate,
 };
 use games::{
     build_port_or_app_entry, clean_game_title, dedupe_games, infer_badges_for_entry,
@@ -53,11 +54,23 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use window_effects::{
     apply_hub_theme_and_opacity, capsule_dimensions, configure_capsule_glass, configure_hub_glass,
-    position_above_taskbar, position_capsule_window, window_hwnd_isize,
+    position_above_taskbar, position_capsule_window, position_centered, position_top_center,
+    window_hwnd_isize,
 };
 
-const GAMES_WIDTH: f64 = 760.0;
-const GAMES_HEIGHT: f64 = 490.0;
+fn hub_dimensions_from_state(app: &AppHandle) -> (f64, f64) {
+    let state = app.state::<AppState>();
+    state
+        .config
+        .lock()
+        .map(|c| {
+            (
+                c.settings.hub_width.clamp(640.0, 1600.0),
+                c.settings.hub_height.clamp(420.0, 1000.0),
+            )
+        })
+        .unwrap_or((760.0, 490.0))
+}
 
 fn capsule_layout_from_state(app: &AppHandle, flyout_mode: &str) -> (String, usize, bool, f64, f64) {
     let state = app.state::<AppState>();
@@ -82,6 +95,12 @@ pub fn hide_launcher_window(window: &WebviewWindow) {
     if window.label() == "capsule" {
         let (pos, _vis, acrylic, w, h) = capsule_layout_from_state(window.app_handle(), "none");
         position_capsule_window(window, &pos, w, h, acrylic, false, false);
+    } else if window.label() == "games" {
+        let state = window.app_handle().state::<AppState>();
+        let lock_res = state.config.lock();
+        if let Ok(cfg) = lock_res {
+            let _ = save_config(&cfg);
+        }
     }
 }
 
@@ -148,9 +167,37 @@ pub fn show_games_window(app: &AppHandle) {
 
     if let Some(win) = app.get_webview_window("games") {
         if !state.is_window_pinned("games") {
-            position_above_taskbar(&win, GAMES_WIDTH, GAMES_HEIGHT);
+            let (gw, gh) = hub_dimensions_from_state(app);
+            position_above_taskbar(&win, gw, gh);
         }
         let _ = win.emit("window:visibility", true);
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+pub fn show_startup_toast(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("toast") {
+        position_top_center(&win, 186.0, 40.0);
+        let _ = win.set_ignore_cursor_events(true);
+        let _ = win.show();
+        let app_clone = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2600));
+            if let Some(w) = app_clone.get_webview_window("toast") {
+                let _ = w.hide();
+            }
+        });
+    }
+}
+
+pub fn show_settings_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        if !win.is_visible().unwrap_or(false) {
+            position_centered(&win, 740.0, 540.0);
+        }
+        let _ = win.emit("settings:opened", ());
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -168,14 +215,22 @@ pub fn toggle_games_window(app: &AppHandle) {
     show_games_window(app);
 }
 
-fn dispatch_launch_target(app: &AppHandle, target: Option<LaunchTarget>, silent: bool) {
-    if silent {
-        return;
-    }
+fn dispatch_launch_target(
+    app: &AppHandle,
+    target: Option<LaunchTarget>,
+    _silent: bool,
+    is_startup: bool,
+) {
     match target {
         Some(LaunchTarget::Games) => show_games_window(app),
         Some(LaunchTarget::Capsule(id)) => show_capsule_window(app, Some(&id)),
-        None => show_capsule_window(app, None),
+        None => {
+            if is_startup {
+                show_startup_toast(app);
+            } else {
+                show_settings_window(app);
+            }
+        }
     }
 }
 
@@ -186,6 +241,7 @@ fn broadcast_config(app: &AppHandle, cfg: &AppConfig, focus_item_id: Option<Stri
     };
     let _ = app.emit("capsule:config-updated", &payload);
     let _ = app.emit("games:config-updated", &payload);
+    let _ = app.emit("settings:config-updated", &payload);
 }
 
 #[derive(Clone)]
@@ -197,11 +253,22 @@ struct AutoCoverJob {
     force_front: bool,
 }
 
+fn effective_preferred_badge(g: &GameEntry) -> Option<String> {
+    let b = g.badge.trim();
+    if !b.is_empty() && b != "PORT" {
+        return Some(b.to_string());
+    }
+    if g.rom_path.is_none() && g.emulator_preset.is_none() && g.category_id != "emulators" {
+        return Some("PC".to_string());
+    }
+    None
+}
+
 fn job_from_entry(g: &GameEntry, force_front: bool) -> AutoCoverJob {
     AutoCoverJob {
         game_id: g.id.clone(),
         title: g.name.clone(),
-        badge: Some(g.badge.clone()).filter(|b| !b.trim().is_empty()),
+        badge: effective_preferred_badge(g),
         existing_slug: g.launchbox_slug.clone(),
         force_front,
     }
@@ -1209,6 +1276,7 @@ async fn search_game_covers(app: AppHandle, query: String) -> Result<Vec<CoverCa
             results.extend(search_steamgriddb_covers(&query, &api_key));
         }
         results.extend(search_steam_store_covers(&query));
+        results.extend(search_epic_store_covers(&query));
         Ok(results)
     })
     .await
@@ -1363,7 +1431,7 @@ async fn refresh_game_launchbox_artwork(
                 .ok_or_else(|| "Juego no encontrado.".to_string())?;
             (
                 g.name.clone(),
-                Some(g.badge.clone()).filter(|b| !b.trim().is_empty()),
+                effective_preferred_badge(g),
                 g.launchbox_slug.clone(),
                 cfg.settings.steamgriddb_api_key.clone(),
             )
@@ -1731,6 +1799,8 @@ fn update_app_settings(
         .config
         .lock()
         .map_err(|_| "Error de bloqueo de configuración.".to_string())?;
+    settings.hub_width = cfg.settings.hub_width.clamp(640.0, 1600.0);
+    settings.hub_height = cfg.settings.hub_height.clamp(420.0, 1000.0);
     let mut temp_cfg = cfg.clone();
     temp_cfg.settings = settings.clone();
     apply_all_global_shortcuts(&app, &temp_cfg)?;
@@ -1941,8 +2011,56 @@ fn open_capsule_by_id(app: AppHandle, capsule_id: String) {
 
 #[tauri::command]
 fn open_hub_settings(app: AppHandle) {
+    show_settings_window(&app);
+}
+
+#[tauri::command]
+fn open_games_hub(app: AppHandle) {
     show_games_window(&app);
-    let _ = app.emit("games:open-settings", ());
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("URL externa no válida.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("No se pudo abrir el enlace: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<updater::UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(updater::check_github_update)
+        .await
+        .map_err(|e| format!("Error comprobando actualización: {e}"))?
+}
+
+#[tauri::command]
+async fn install_app_update(app: AppHandle, download_url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || updater::download_and_launch_installer(&download_url))
+        .await
+        .map_err(|e| format!("Error ejecutando actualización: {e}"))??;
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        app_clone
+            .state::<AppState>()
+            .quitting
+            .store(true, Ordering::Relaxed);
+        app_clone.exit(0);
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -2093,10 +2211,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             match id {
                 "open_games" => show_games_window(app),
-                "open_settings" => {
-                    show_games_window(app);
-                    let _ = app.emit("games:open-settings", ());
-                }
+                "open_settings" => show_settings_window(app),
                 "quit" => {
                     app.state::<AppState>()
                         .quitting
@@ -2113,7 +2228,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                toggle_capsule_window(tray.app_handle(), None);
+                show_settings_window(tray.app_handle());
             }
         });
 
@@ -2260,7 +2375,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let req = parse_cli_args(argv.iter().skip(1));
-            dispatch_launch_target(app, req.target, false);
+            dispatch_launch_target(app, req.target, false, false);
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -2329,7 +2444,14 @@ pub fn run() {
                     cfg_snap.settings.hub_opacity,
                     cfg_snap.settings.hub_acrylic,
                 );
-                position_above_taskbar(&games_win, GAMES_WIDTH, GAMES_HEIGHT);
+                let gw = cfg_snap.settings.hub_width.clamp(640.0, 1600.0);
+                let gh = cfg_snap.settings.hub_height.clamp(420.0, 1000.0);
+                position_above_taskbar(&games_win, gw, gh);
+            }
+
+            if let Some(settings_win) = app.get_webview_window("settings") {
+                configure_hub_glass(&settings_win);
+                apply_hub_theme_and_opacity(&settings_win, "dark", 0.88, false);
             }
 
             setup_tray(&handle)?;
@@ -2380,11 +2502,24 @@ pub fn run() {
             });
 
             let initial_req = parse_cli_args(std::env::args().skip(1));
-            dispatch_launch_target(&handle, initial_req.target, initial_req.silent);
+            dispatch_launch_target(&handle, initial_req.target, initial_req.silent, true);
 
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            WindowEvent::Resized(phys) => {
+                if window.label() == "games" && window.is_visible().unwrap_or(false) {
+                    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+                    let lw = (phys.width as f64 / scale).clamp(640.0, 1600.0);
+                    let lh = (phys.height as f64 / scale).clamp(420.0, 1000.0);
+                    let state = window.state::<AppState>();
+                    let lock_res = state.config.lock();
+                    if let Ok(mut cfg) = lock_res {
+                        cfg.settings.hub_width = lw;
+                        cfg.settings.hub_height = lh;
+                    }
+                }
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 let state = window.state::<AppState>();
                 if !state.quitting.load(Ordering::Relaxed) {
@@ -2454,6 +2589,9 @@ pub fn run() {
             WindowEvent::Focused(false) => {
                 let app = window.app_handle().clone();
                 let label = window.label().to_string();
+                if label != "capsule" && label != "games" {
+                    return;
+                }
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(125));
                     let state = app.state::<AppState>();
@@ -2521,6 +2659,10 @@ pub fn run() {
             delete_capsule,
             open_capsule_by_id,
             open_hub_settings,
+            open_games_hub,
+            open_external_url,
+            check_for_updates,
+            install_app_update,
             create_pin_shortcut,
             create_all_pin_shortcuts,
             reveal_shortcuts_folder

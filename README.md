@@ -1,4 +1,4 @@
-# FloatingAX v0.2.1
+# FloatingAX v0.3.0
 
 **FloatingAX** (por **AlexP**) es un lanzador flotante rápido y personalizable para Windows construido con **Tauri v2**, **Rust**, **React** y **TypeScript**. Combina una **Cápsula de aplicaciones** siempre a mano con un **Hub de Juegos** completo con carátulas automáticas e información enriquecida desde **LaunchBox GamesDB**.
 
@@ -23,7 +23,7 @@
 ## Descarga e instalación
 
 1. Ve a la pestaña **[Releases](../../releases)** de este repositorio.
-2. Descarga **`FloatingAX_0.2.1_x64-setup.exe`**.
+2. Descarga **`FloatingAX_0.3.0_x64-setup.exe`**.
 3. Ejecuta el instalador en Windows 10/11 (x64) y sigue el asistente.
 
 ---

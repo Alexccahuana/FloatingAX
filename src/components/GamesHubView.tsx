@@ -40,6 +40,7 @@ import { EmulatorGameModal } from "./EmulatorGameModal";
 import { GameInfoModal } from "./GameInfoModal";
 import { SettingsModal } from "./SettingsModal";
 import { SnowfallOverlay } from "./SnowfallOverlay";
+import { WindowResizeHandles } from "./WindowResizeHandles";
 
 const isTauriEnv = () =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -69,7 +70,9 @@ function getBadgeColorClasses(badge: string): string {
     return "bg-[#E60012] border-white/80 text-white shadow-[0_2px_10px_rgba(230,0,18,0.85)]";
   }
   // Xbox family -> Xbox Green
-  if (b === "XBOX" || b === "X360" || b === "XONE") {
+  if (
+    ["XBOX", "X360", "XONE", "XBOX 360", "XBOX ONE", "XBOX SERIES", "XSX"].includes(b)
+  ) {
     return "bg-[#107C10]/92 border-[#86EFAC]/55 text-white shadow-[0_2px_8px_rgba(16,124,16,0.55)]";
   }
   // Wii / Wii U -> Bold Nintendo Cyan
@@ -80,9 +83,17 @@ function getBadgeColorClasses(badge: string): string {
   if (b === "GCN") {
     return "bg-[#6A3AB2] border-[#DDD6FE]/80 text-white shadow-[0_2px_10px_rgba(106,58,178,0.75)]";
   }
+  // Nintendo DS / 3DS -> Sleek Cerulean/Magenta Handheld
+  if (b === "NDS" || b === "3DS") {
+    return "bg-[#C026D3]/90 border-[#F5D0FE]/65 text-white shadow-[0_2px_8px_rgba(192,38,211,0.55)]";
+  }
   // Classic Nintendo / Retro -> Deep Violet
   if (["GBA", "GBC", "GB", "N64", "SNES", "NES"].includes(b)) {
     return "bg-[#5B21B6]/95 border-[#C4B5FD]/60 text-white shadow-[0_2px_8px_rgba(91,33,182,0.55)]";
+  }
+  // PC / Windows -> Slate Microsoft Blue
+  if (b === "PC" || b === "WINDOWS") {
+    return "bg-[#0284C7]/90 border-[#BAE6FD]/60 text-white shadow-[0_2px_8px_rgba(2,132,199,0.5)]";
   }
   // Steam -> Dark Navy + Steam Blue
   if (b === "STEAM") {
@@ -129,14 +140,21 @@ function getBadgeColorClasses(badge: string): string {
 
 function getSpineBgClass(badge: string): string {
   const b = badge.trim().toUpperCase();
-  if (["PS4", "PS5", "PS3", "PS2", "PS1", "PSP", "PSV"].includes(b)) {
+  if (
+    ["PS4", "PS5", "PS3", "PS2", "PS1", "PSP", "PSV", "PS VITA"].includes(b)
+  ) {
     return "bg-gradient-to-b from-[#00439C] to-[#002863] text-white border-r border-black/40";
   }
   if (b === "SWITCH 1" || b === "SWITCH" || b === "NSW" || b === "SWITCH 2") {
     return "bg-gradient-to-b from-[#E60012] to-[#B8000E] text-white border-r border-black/40";
   }
-  if (b === "XBOX" || b === "X360" || b === "XONE") {
+  if (
+    ["XBOX", "X360", "XONE", "XBOX 360", "XBOX ONE", "XBOX SERIES", "XSX"].includes(b)
+  ) {
     return "bg-gradient-to-b from-[#107C10] to-[#0A4E0A] text-white border-r border-black/40";
+  }
+  if (b === "PC" || b === "WINDOWS") {
+    return "bg-gradient-to-b from-[#0284C7] to-[#075985] text-white border-r border-black/40";
   }
   if (b === "WII U" || b === "WIIU" || b === "WII") {
     return "bg-gradient-to-b from-[#009AC7] to-[#006687] text-white border-r border-black/40";
@@ -147,30 +165,64 @@ function getSpineBgClass(badge: string): string {
   return "bg-gradient-to-b from-[#1e263a] to-[#0f1420] text-slate-200 border-r border-black/50";
 }
 
-const CONSOLE_BADGE_PRESETS: Array<{
+interface BadgePreset {
   label: string;
   badge: string;
   subBadge: string | null;
-}> = [
-  { label: "PS4", badge: "PS4", subBadge: "PORT" },
-  { label: "SWITCH 1", badge: "SWITCH 1", subBadge: "PORT" },
-  { label: "GCN", badge: "GCN", subBadge: "PORT" },
-  { label: "WII", badge: "WII", subBadge: "PORT" },
-  { label: "WII U", badge: "WII U", subBadge: "PORT" },
-  { label: "PS5", badge: "PS5", subBadge: "PORT" },
-  { label: "PS2", badge: "PS2", subBadge: "PORT" },
-  { label: "PS3", badge: "PS3", subBadge: "PORT" },
-  { label: "XBOX", badge: "XBOX", subBadge: "PORT" },
-  { label: "Solo PORT", badge: "", subBadge: "PORT" },
-  { label: "LAUNCHER", badge: "LAUNCHER", subBadge: null },
-  { label: "APP", badge: "APP", subBadge: null },
+}
+
+const CONSOLE_BADGE_GROUPS: Array<{ title: string; items: BadgePreset[] }> = [
+  {
+    title: "PC / Windows",
+    items: [
+      { label: "PC", badge: "PC", subBadge: "PORT" },
+      { label: "Solo PORT", badge: "", subBadge: "PORT" },
+      { label: "LAUNCHER", badge: "LAUNCHER", subBadge: null },
+      { label: "APP", badge: "APP", subBadge: null },
+    ],
+  },
+  {
+    title: "Nintendo",
+    items: [
+      { label: "NES", badge: "NES", subBadge: "PORT" },
+      { label: "SNES", badge: "SNES", subBadge: "PORT" },
+      { label: "N64", badge: "N64", subBadge: "PORT" },
+      { label: "GCN", badge: "GCN", subBadge: "PORT" },
+      { label: "WII", badge: "WII", subBadge: "PORT" },
+      { label: "WII U", badge: "WII U", subBadge: "PORT" },
+      { label: "SWITCH 1", badge: "SWITCH 1", subBadge: "PORT" },
+      { label: "SWITCH 2", badge: "SWITCH 2", subBadge: "PORT" },
+      { label: "GB", badge: "GB", subBadge: "PORT" },
+      { label: "GBC", badge: "GBC", subBadge: "PORT" },
+      { label: "GBA", badge: "GBA", subBadge: "PORT" },
+      { label: "NDS", badge: "NDS", subBadge: "PORT" },
+      { label: "3DS", badge: "3DS", subBadge: "PORT" },
+    ],
+  },
+  {
+    title: "PlayStation",
+    items: [
+      { label: "PS1", badge: "PS1", subBadge: "PORT" },
+      { label: "PS2", badge: "PS2", subBadge: "PORT" },
+      { label: "PS3", badge: "PS3", subBadge: "PORT" },
+      { label: "PS4", badge: "PS4", subBadge: "PORT" },
+      { label: "PS5", badge: "PS5", subBadge: "PORT" },
+      { label: "PSP", badge: "PSP", subBadge: "PORT" },
+      { label: "PS VITA", badge: "PS VITA", subBadge: "PORT" },
+    ],
+  },
+  {
+    title: "Xbox",
+    items: [
+      { label: "XBOX", badge: "XBOX", subBadge: "PORT" },
+      { label: "XBOX 360", badge: "XBOX 360", subBadge: "PORT" },
+      { label: "XBOX ONE", badge: "XBOX ONE", subBadge: "PORT" },
+      { label: "XBOX SERIES", badge: "XBOX SERIES", subBadge: "PORT" },
+    ],
+  },
 ];
 
-const STORE_BADGE_PRESETS: Array<{
-  label: string;
-  badge: string;
-  subBadge: string | null;
-}> = [
+const STORE_BADGE_PRESETS: BadgePreset[] = [
   { label: "STEAM", badge: "STEAM", subBadge: null },
   { label: "EPIC", badge: "EPIC", subBadge: null },
   { label: "RIOT", badge: "RIOT", subBadge: null },
@@ -622,6 +674,7 @@ export const GamesHubView: React.FC = () => {
         isLightTheme ? "theme-light" : ""
       } ${isDragHover ? "!border-indigo-400/80" : ""}`}
     >
+      <WindowResizeHandles />
       <SnowfallOverlay
         active={hubSnow && isVisible}
         variant="hub"
@@ -754,8 +807,8 @@ export const GamesHubView: React.FC = () => {
                 e.stopPropagation();
                 setContextMenu(null);
                 setTabContextMenu({
-                  x: Math.min(e.clientX, 530),
-                  y: Math.min(e.clientY, 260),
+                  x: Math.max(10, Math.min(e.clientX, window.innerWidth - 230)),
+                  y: Math.max(10, Math.min(e.clientY, window.innerHeight - 230)),
                   cat,
                   confirmDelete: false,
                   renaming: false,
@@ -897,7 +950,7 @@ export const GamesHubView: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-4 gap-x-7 gap-y-3 w-max mx-auto">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(116px,1fr))] w-full justify-items-center gap-x-5 gap-y-4">
             {visibleGames.map((game) => {
               const topBadge = game.badge?.trim() ?? "";
               const bottomBadge =
@@ -994,8 +1047,14 @@ export const GamesHubView: React.FC = () => {
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    const clampedX = Math.max(10, Math.min(e.clientX, 505));
-                    const clampedY = Math.max(10, Math.min(e.clientY, 105));
+                    const clampedX = Math.max(
+                      10,
+                      Math.min(e.clientX, window.innerWidth - 280)
+                    );
+                    const clampedY = Math.max(
+                      10,
+                      Math.min(e.clientY, window.innerHeight - 385)
+                    );
                     setContextMenu({ x: clampedX, y: clampedY, game });
                   }}
                   className="relative w-[114px] flex flex-col items-center group cursor-pointer select-none"
@@ -1422,7 +1481,7 @@ export const GamesHubView: React.FC = () => {
           onClick={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="fixed z-50 w-[240px] max-h-[372px] overflow-y-auto hub-scroll rounded-xl bg-[#141926]/95 backdrop-blur-md border border-white/15 shadow-2xl py-1.5 px-1.5 text-xs text-slate-100"
+          className="fixed z-50 w-[264px] max-h-[372px] overflow-y-auto hub-scroll rounded-xl bg-[#141926]/95 backdrop-blur-md border border-white/15 shadow-2xl py-1.5 px-1.5 text-xs text-slate-100"
         >
           <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 truncate border-b border-white/[0.08] mb-1">
             {contextMenu.game.name}
@@ -1555,42 +1614,76 @@ export const GamesHubView: React.FC = () => {
           )}
 
           <div className="my-1 border-t border-white/[0.08]" />
-          <div className="px-2 py-1">
-            <span className="block text-[10px] text-slate-400 mb-1.5">
+          <div className="px-2 py-1 space-y-1.5">
+            <span className="block text-[10px] text-slate-400">
               {contextMenu.game.categoryId === "steam"
                 ? "Tienda / Etiqueta rápida:"
-                : "Consola / Etiqueta rápida:"}
+                : "Consola / Plataforma:"}
             </span>
-            <div className="flex flex-wrap gap-1">
-              {(contextMenu.game.categoryId === "steam"
-                ? STORE_BADGE_PRESETS
-                : CONSOLE_BADGE_PRESETS
-              ).map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() =>
-                    void handleApplyQuickBadge(
-                      contextMenu.game.id,
-                      preset.badge,
-                      contextMenu.game.categoryId === "ports"
-                        ? preset.subBadge
-                        : null
-                    )
-                  }
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition-transform hover:scale-105 inline-flex items-center gap-1 ${
-                    preset.badge
-                      ? getBadgeColorClasses(preset.badge)
-                      : "bg-black/80 border-white/25 text-slate-200"
-                  }`}
-                >
-                  {preset.badge && (
-                    <BrandLogo badge={preset.badge} className="w-2.5 h-2.5 shrink-0" />
-                  )}
-                  <span>{preset.label}</span>
-                </button>
-              ))}
-            </div>
+            {contextMenu.game.categoryId === "steam" ? (
+              <div className="flex flex-wrap gap-1">
+                {STORE_BADGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      void handleApplyQuickBadge(
+                        contextMenu.game.id,
+                        preset.badge,
+                        null
+                      )
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition-transform hover:scale-105 inline-flex items-center gap-1 ${
+                      preset.badge
+                        ? getBadgeColorClasses(preset.badge)
+                        : "bg-black/80 border-white/25 text-slate-200"
+                    }`}
+                  >
+                    {preset.badge && (
+                      <BrandLogo badge={preset.badge} className="w-2.5 h-2.5 shrink-0" />
+                    )}
+                    <span>{preset.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {CONSOLE_BADGE_GROUPS.map((group) => (
+                  <div key={group.title} className="space-y-1">
+                    <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400/90">
+                      {group.title}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {group.items.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            void handleApplyQuickBadge(
+                              contextMenu.game.id,
+                              preset.badge,
+                              contextMenu.game.categoryId === "ports"
+                                ? preset.subBadge
+                                : null
+                            )
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition-transform hover:scale-105 inline-flex items-center gap-1 ${
+                            preset.badge
+                              ? getBadgeColorClasses(preset.badge)
+                              : "bg-black/80 border-white/25 text-slate-200"
+                          }`}
+                        >
+                          {preset.badge && (
+                            <BrandLogo badge={preset.badge} className="w-2.5 h-2.5 shrink-0" />
+                          )}
+                          <span>{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="my-1 border-t border-white/[0.08]" />

@@ -34,6 +34,8 @@ pub struct AppSettings {
     pub capsule_snow: bool,
     pub hub_snow: bool,
     pub hub_show_badges: bool,
+    pub hub_width: f64,
+    pub hub_height: f64,
 }
 
 impl Default for AppSettings {
@@ -68,6 +70,8 @@ impl Default for AppSettings {
             hub_box_3d: false,
             hub_snow: true,
             hub_show_badges: true,
+            hub_width: 760.0,
+            hub_height: 490.0,
         }
     }
 }

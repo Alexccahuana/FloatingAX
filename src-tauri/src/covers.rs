@@ -510,6 +510,7 @@ fn extract_tag_inner(slice: &str, open_prefix: &str, close_tag: &str) -> Option<
 
 pub fn map_launchbox_platform_to_badge(platform: &str) -> Option<String> {
     let p = platform.to_lowercase();
+    // PlayStation (home + handheld)
     if p.contains("playstation 5") {
         Some("PS5".to_string())
     } else if p.contains("playstation 4") {
@@ -518,12 +519,13 @@ pub fn map_launchbox_platform_to_badge(platform: &str) -> Option<String> {
         Some("PS3".to_string())
     } else if p.contains("playstation 2") {
         Some("PS2".to_string())
+    } else if p.contains("playstation vita") || p == "ps vita" {
+        Some("PS VITA".to_string())
     } else if p.contains("playstation portable") || p == "psp" {
         Some("PSP".to_string())
-    } else if p.contains("playstation vita") {
-        Some("PSV".to_string())
     } else if p.contains("playstation") {
         Some("PS1".to_string())
+    // Nintendo (home + handheld)
     } else if p.contains("switch 2") {
         Some("SWITCH 2".to_string())
     } else if p.contains("nintendo switch") {
@@ -534,41 +536,76 @@ pub fn map_launchbox_platform_to_badge(platform: &str) -> Option<String> {
         Some("WII".to_string())
     } else if p.contains("gamecube") {
         Some("GCN".to_string())
+    } else if p.contains("nintendo 3ds") || p == "3ds" {
+        Some("3DS".to_string())
+    } else if p.contains("nintendo ds") || p == "nds" {
+        Some("NDS".to_string())
     } else if p.contains("game boy advance") {
         Some("GBA".to_string())
-    } else if p.contains("xbox 360") {
-        Some("X360".to_string())
+    } else if p.contains("game boy color") {
+        Some("GBC".to_string())
+    } else if p.contains("game boy") {
+        Some("GB".to_string())
+    } else if p.contains("nintendo 64") {
+        Some("N64".to_string())
+    } else if p.contains("super nintendo") || p == "snes" {
+        Some("SNES".to_string())
+    } else if p.contains("nintendo entertainment system") || p == "nes" {
+        Some("NES".to_string())
+    // Xbox
+    } else if p.contains("xbox series") {
+        Some("XBOX SERIES".to_string())
     } else if p.contains("xbox one") {
-        Some("XONE".to_string())
+        Some("XBOX ONE".to_string())
+    } else if p.contains("xbox 360") {
+        Some("XBOX 360".to_string())
     } else if p.contains("xbox") {
         Some("XBOX".to_string())
+    // PC / Windows
+    } else if p.contains("windows") || p.contains("ms-dos") || p == "pc" {
+        Some("PC".to_string())
     } else {
         None
     }
 }
 
-fn platform_match_bonus(platform: &str, detected_console: Option<&str>, preferred_badge: Option<&str>) -> i32 {
+fn platform_match_bonus(
+    platform: &str,
+    detected_console: Option<&str>,
+    preferred_badge: Option<&str>,
+) -> i32 {
     let pref = preferred_badge.unwrap_or("").trim().to_uppercase();
     let plat_low = platform.to_lowercase();
+    let is_windows = plat_low.contains("windows") || plat_low.contains("ms-dos");
 
-    if pref == "STEAM" || pref == "EPIC" || pref == "RIOT" || pref == "MS STORE" || pref == "EA" || pref == "ROCKSTAR" || pref == "PC" {
-        if plat_low.contains("windows") || plat_low.contains("ms-dos") {
-            return 18;
-        }
-        return 0;
+    if [
+        "PC",
+        "STEAM",
+        "EPIC",
+        "RIOT",
+        "MS STORE",
+        "EA",
+        "ROCKSTAR",
+        "GOG",
+        "UBISOFT",
+    ]
+    .contains(&pref.as_str())
+    {
+        return if is_windows { 24 } else { 0 };
     }
 
     if !pref.is_empty() && pref != "PORT" {
         if detected_console == Some(pref.as_str()) {
-            return 20;
+            return 24;
         }
+        return 0;
     }
 
-    // For ports without explicit badge yet, prefer iconic console boxes (PS4/Switch/PS2/PS3/Wii U) over generic Windows if title matches
-    if detected_console.is_some() {
-        10
-    } else if plat_low.contains("windows") {
-        4
+    // For unbadged titles, prefer Windows/PC over misclassifying PC downloads onto consoles
+    if is_windows {
+        14
+    } else if detected_console.is_some() {
+        6
     } else {
         0
     }
@@ -1628,6 +1665,89 @@ pub fn search_steam_store_covers(query: &str) -> Vec<CoverCandidate> {
         .collect()
 }
 
+// -------------------- EPIC GAMES CATALOG SCRAPER --------------------
+
+#[derive(Deserialize)]
+struct EpicAutocompleteResp {
+    #[serde(default)]
+    elements: Vec<EpicElement>,
+}
+
+#[derive(Deserialize)]
+struct EpicElement {
+    id: String,
+    title: String,
+    #[serde(default, rename = "keyImages")]
+    key_images: Vec<EpicKeyImage>,
+}
+
+#[derive(Deserialize)]
+struct EpicKeyImage {
+    #[serde(rename = "type")]
+    img_type: String,
+    url: String,
+}
+
+fn pick_epic_tall_image(images: &[EpicKeyImage]) -> Option<String> {
+    const PRIORITY: &[&str] = &[
+        "OfferImageTall",
+        "DieselStoreFrontTall",
+        "Thumbnail",
+        "CodeRedemption_340x440",
+        "OfferImageWide",
+    ];
+    for wanted in PRIORITY {
+        if let Some(found) = images.iter().find(|img| {
+            img.img_type.eq_ignore_ascii_case(wanted)
+                && (img.url.starts_with("http://") || img.url.starts_with("https://"))
+        }) {
+            return Some(found.url.clone());
+        }
+    }
+    None
+}
+
+pub fn search_epic_store_covers(query: &str) -> Vec<CoverCandidate> {
+    let clean = normalize_search_query(query);
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let Ok(client) = http_client() else {
+        return Vec::new();
+    };
+    let url = format!(
+        "https://api.egdata.app/autocomplete?query={}",
+        urlencoding::encode(&clean)
+    );
+    let Ok(resp) = client.get(&url).send() else {
+        return Vec::new();
+    };
+    if !resp.status().is_success() {
+        return Vec::new();
+    }
+    let Ok(parsed) = resp.json::<EpicAutocompleteResp>() else {
+        return Vec::new();
+    };
+
+    parsed
+        .elements
+        .into_iter()
+        .filter_map(|el| {
+            let img_url = pick_epic_tall_image(&el.key_images)?;
+            Some(CoverCandidate {
+                id: format!("epic_{}", el.id),
+                title: el.title,
+                source: "Epic Games".to_string(),
+                thumb_url: img_url.clone(),
+                full_url: img_url,
+                detected_console: Some("PC".to_string()),
+                details_slug: None,
+            })
+        })
+        .take(6)
+        .collect()
+}
+
 // -------------------- STEAMGRIDDB API V2 (OPTIONAL KEY) --------------------
 
 #[derive(Deserialize)]
@@ -1790,6 +1910,20 @@ pub fn auto_fetch_cover_and_console(
     {
         if let Some(saved) = try_cache(cand) {
             res.cover_path = Some(saved);
+            return res;
+        }
+    }
+
+    // 4) Epic Games Store fallback
+    for cand in search_epic_store_covers(&clean)
+        .iter()
+        .filter(|c| title_match_score(&clean, &c.title).unwrap_or(0) >= STRICT_MATCH)
+    {
+        if let Some(saved) = try_cache(cand) {
+            res.cover_path = Some(saved);
+            if res.detected_console.is_none() {
+                res.detected_console = Some("PC".to_string());
+            }
             return res;
         }
     }

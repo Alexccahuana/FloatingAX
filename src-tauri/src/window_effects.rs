@@ -318,3 +318,43 @@ pub fn set_size_and_anchor_above_taskbar(
 pub fn position_above_taskbar(window: &WebviewWindow, logical_w: f64, logical_h: f64) {
     set_size_and_anchor_above_taskbar(window, logical_w, logical_h, true);
 }
+
+/// Positions a compact overlay window (e.g. startup `FloatingAX ON` toast) at the top center
+/// of the active monitor's work area.
+pub fn position_top_center(window: &WebviewWindow, logical_w: f64, logical_h: f64) {
+    if let Some(monitor) = find_active_monitor(window, false) {
+        let scale: f64 = monitor.scale_factor();
+        let work = monitor.work_area();
+
+        let phys_w = (logical_w * scale).round() as u32;
+        let phys_h = (logical_h * scale).round() as u32;
+        let top_gap = (14.0 * scale).round() as i32;
+        let x = work.position.x + ((work.size.width as i32 - phys_w as i32) / 2);
+        let y = work.position.y + top_gap;
+
+        let _ = window.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}
+
+/// Centers a standard window (e.g. standalone Settings) inside the active monitor's work area,
+/// clamping dimensions so it never overflows smaller screens.
+pub fn position_centered(window: &WebviewWindow, logical_w: f64, logical_h: f64) {
+    if let Some(monitor) = find_active_monitor(window, true) {
+        let scale: f64 = monitor.scale_factor();
+        let work = monitor.work_area();
+
+        let max_w = ((work.size.width as f64) / scale - 24.0).max(400.0);
+        let max_h = ((work.size.height as f64) / scale - 24.0).max(360.0);
+        let eff_w = logical_w.min(max_w);
+        let eff_h = logical_h.min(max_h);
+
+        let phys_w = (eff_w * scale).round() as u32;
+        let phys_h = (eff_h * scale).round() as u32;
+        let x = work.position.x + ((work.size.width as i32 - phys_w as i32) / 2);
+        let y = work.position.y + ((work.size.height as i32 - phys_h as i32) / 2);
+
+        let _ = window.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}

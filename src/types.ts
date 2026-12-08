@@ -28,6 +28,17 @@ export interface AppSettings {
   hubBox3d?: boolean;
   hubSnow?: boolean;
   hubShowBadges?: boolean;
+  hubWidth?: number;
+  hubHeight?: number;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  downloadUrl?: string | null;
+  releaseUrl: string;
+  releaseNotes?: string | null;
 }
 
 export interface CapsuleItem {

@@ -15,8 +15,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 }) => {
   const b = badge.trim().toUpperCase();
 
-  // PlayStation family (PS1 - PS5, PSP, PSV) -> stylized PS wave glyph
-  if (["PS5", "PS4", "PS3", "PS2", "PS1", "PSP", "PSV"].includes(b)) {
+  // PlayStation family (PS1 - PS5, PSP, PS VITA) -> stylized PS wave glyph
+  if (["PS5", "PS4", "PS3", "PS2", "PS1", "PSP", "PSV", "PS VITA"].includes(b)) {
     return (
       <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
         <path d="M9.7 4.2v15.4l3.3 1.1V8.4c0-.9.4-1.3.9-1.1.7.2.9.8.9 1.7v4.5c2.2 1 3.9-.1 3.9-2.9 0-2.8-1-4-3.7-4.9-1.3-.4-3.5-1-5.3-1.5zm-7 11.4c-1.5.5-2.1 1.4-1.2 2.2 1 .8 2.8 1.1 4.5.6l3-1v-2l-2.8 1c-.6.2-1.2.1-1.5-.1-.3-.2-.1-.5.5-.7l2.5-.8v-1.8l-5 2.6zm18.7-.9c-1.5-.5-3.4-.5-4.9.1l-2.3.8v2.1l3.6-1.3c.6-.2 1.2-.2 1.5.1.3.2.1.6-.6.8l-4.5 1.5v2l6.9-2.4c1.7-.6 2.3-1.7 1.2-2.7-.3-.4-.6-.8-.9-1z" />
@@ -34,7 +34,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   }
 
   // Xbox family -> Xbox sphere X
-  if (["XBOX", "X360", "XONE"].includes(b)) {
+  if (
+    ["XBOX", "X360", "XONE", "XBOX 360", "XBOX ONE", "XBOX SERIES", "XSX"].includes(b)
+  ) {
     return (
       <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5.95 4.24c1.48 1.68 2.27 3.88 2.02 6.13-.19 1.69-.89 3.24-1.95 4.46-.45-2.06-2.06-4.46-4.13-6.29 1.24-1.69 2.66-3.17 4.06-4.3zM12 4.05c1.55 0 3.01.44 4.25 1.21-1.36 1.07-2.82 2.49-4.25 4.06-1.43-1.57-2.89-2.99-4.25-4.06A7.94 7.94 0 0 1 12 4.05zM6.05 6.24c1.4 1.13 2.82 2.61 4.06 4.3-2.07 1.83-3.68 4.23-4.13 6.29A7.93 7.93 0 0 1 4.03 12.37c-.25-2.25.54-4.45 2.02-6.13zM12 12.57c2.04 1.87 3.49 4.1 3.74 5.75A7.95 7.95 0 0 1 12 19.95a7.95 7.95 0 0 1-3.74-1.63c.25-1.65 1.7-3.88 3.74-5.75z" />
@@ -60,8 +62,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     );
   }
 
-  // Microsoft Store -> 4-pane Microsoft window squares
-  if (b === "MS STORE" || b === "MSSTORE") {
+  // Microsoft Store / Windows PC -> 4-pane Microsoft window squares
+  if (b === "MS STORE" || b === "MSSTORE" || b === "PC" || b === "WINDOWS") {
     return (
       <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
         <path d="M3 3h8.5v8.5H3V3zm9.5 0H21v8.5h-8.5V3zM3 12.5h8.5V21H3v-8.5zm9.5 0H21V21h-8.5v-8.5z" />
@@ -128,6 +130,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     return (
       <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
         <path d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm4.2 4.5v5.1c0 1.8 1.1 2.9 2.8 2.9s2.8-1.1 2.8-2.9V8.5h-2.1v5c0 .7-.3 1.1-.7 1.1s-.7-.4-.7-1.1v-5H9.2z" />
+      </svg>
+    );
+  }
+
+  // Nintendo Dual Screen Handhelds (NDS, 3DS) -> crisp clamshell handheld glyph
+  if (["NDS", "3DS"].includes(b)) {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+        <path d="M5 3h14a2 2 0 0 1 2 2v6H3V5a2 2 0 0 1 2-2zm2 2v4h10V5H7zm-4 8h18v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6zm5 1.5v4h8v-4H8z" />
       </svg>
     );
   }

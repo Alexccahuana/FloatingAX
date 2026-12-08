@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
+  AppWindow,
+  BookOpen,
   Check,
+  Download,
   ExternalLink,
   FolderOpen,
   Gamepad2,
@@ -24,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { ACCENT_PRESETS } from "../theme";
-import { AppConfig, AppSettings } from "../types";
+import { AppConfig, AppSettings, UpdateCheckResult } from "../types";
 
 interface SettingsModalProps {
   config: AppConfig;
@@ -33,9 +37,10 @@ interface SettingsModalProps {
   onPreviewSettings?: (draft: AppSettings) => void;
   onConfigUpdated: (cfg: AppConfig) => void;
   onClose: () => void;
+  standalone?: boolean;
 }
 
-type SettingsTab = "capsule" | "hub" | "capsules" | "libraries";
+type SettingsTab = "capsule" | "hub" | "capsules" | "libraries" | "references";
 
 function withDefaults(s: AppSettings): AppSettings {
   return {
@@ -102,6 +107,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onPreviewSettings,
   onConfigUpdated,
   onClose,
+  standalone = false,
 }) => {
   const [tab, setTab] = useState<SettingsTab>("capsule");
   const [draft, setDraft] = useState<AppSettings>(() =>
@@ -116,6 +122,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+
+  const handleCheckUpdates = useCallback(async (quiet = false) => {
+    setCheckingUpdate(true);
+    if (!quiet) {
+      setErrorMsg(null);
+    }
+    try {
+      const res = await invoke<UpdateCheckResult>("check_for_updates");
+      setUpdateInfo(res);
+      if (!quiet) {
+        setStatusMsg(
+          res.hasUpdate
+            ? `Nueva versión v${res.latestVersion} disponible en GitHub.`
+            : `FloatingAX está actualizado (v${res.currentVersion}).`
+        );
+      }
+    } catch (err) {
+      if (!quiet) {
+        setErrorMsg(String(err));
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void handleCheckUpdates(true);
+  }, [handleCheckUpdates]);
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo) return;
+    if (!updateInfo.downloadUrl) {
+      await invoke("open_external_url", { url: updateInfo.releaseUrl });
+      return;
+    }
+    setInstallingUpdate(true);
+    setErrorMsg(null);
+    setStatusMsg("Descargando instalador y actualizando en segundo plano…");
+    try {
+      await invoke("install_app_update", {
+        downloadUrl: updateInfo.downloadUrl,
+      });
+    } catch (err) {
+      setErrorMsg(String(err));
+      setInstallingUpdate(false);
+    }
+  };
 
   // Capsules management
   const [newCapsuleName, setNewCapsuleName] = useState("");
@@ -330,15 +386,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      onClick={onClose}
-      className="absolute inset-0 z-50 bg-slate-950/30 flex items-center justify-center p-4"
+      onClick={standalone ? undefined : onClose}
+      className={
+        standalone
+          ? "w-full h-full flex items-stretch justify-stretch"
+          : "absolute inset-0 z-50 bg-slate-950/30 flex items-center justify-center p-4"
+      }
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[670px] max-h-[458px] rounded-2xl bg-[#111622]/90 backdrop-blur-md border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
+        className={
+          standalone
+            ? "w-full h-full rounded-2xl bg-[#111622]/94 backdrop-blur-md border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
+            : "w-[670px] max-h-[458px] rounded-2xl bg-[#111622]/90 backdrop-blur-md border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
+        }
       >
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 shrink-0 gap-2">
+        {/* Modal Header (draggable when standalone window) */}
+        <div
+          onMouseDown={(e) => {
+            if (
+              standalone &&
+              e.button === 0 &&
+              !(e.target as HTMLElement).closest("button,input")
+            ) {
+              try {
+                void getCurrentWebviewWindow().startDragging();
+              } catch {
+                // Ignore outside Tauri
+              }
+            }
+          }}
+          className={`flex items-center justify-between px-4 py-2.5 border-b border-white/10 shrink-0 gap-2 ${
+            standalone ? "cursor-grab active:cursor-grabbing" : ""
+          }`}
+        >
           <div className="flex items-center gap-2 shrink-0">
             <Settings className="w-4 h-4 text-indigo-400" />
             <span className="font-semibold text-white">FloatingAX</span>
@@ -357,6 +438,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 id: "libraries" as const,
                 label: "Sistema y Tiendas",
                 icon: Sparkles,
+              },
+              {
+                id: "references" as const,
+                label: "Referencias",
+                icon: BookOpen,
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -378,13 +464,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {/* Corner Updater Status + Check Button + Close */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {updateInfo?.hasUpdate ? (
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={() => void handleInstallUpdate()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-[11px] shadow-[0_2px_10px_rgba(245,158,11,0.45)] transition-colors whitespace-nowrap"
+                title={`Descargar e instalar v${updateInfo.latestVersion} sin desinstalar`}
+              >
+                <Download className="w-3 h-3 shrink-0" />
+                <span>
+                  {installingUpdate
+                    ? "Instalando…"
+                    : `Actualizar versión v${updateInfo.latestVersion}`}
+                </span>
+              </button>
+            ) : updateInfo ? (
+              <span
+                title={`Versión actual: v${updateInfo.currentVersion}`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 font-semibold text-[10.5px] whitespace-nowrap"
+              >
+                <Check className="w-3 h-3 shrink-0" />
+                <span>Actualizado</span>
+              </span>
+            ) : null}
+
+            <button
+              type="button"
+              disabled={checkingUpdate || installingUpdate}
+              onClick={() => void handleCheckUpdates(false)}
+              title="Buscar actualización en GitHub Releases"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/14 border border-white/10 text-[10.5px] text-slate-200 whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`w-3 h-3 text-sky-300 ${
+                  checkingUpdate ? "animate-spin" : ""
+                }`}
+              />
+              <span className="hidden sm:inline">Buscar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Status / Error Banner */}
@@ -1565,7 +1694,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="flex items-center justify-between pt-1">
                 <div className="text-[11px] text-slate-400">
-                  <span className="text-white font-semibold">FloatingAX v0.2.0</span>{" "}
+                  <span className="text-white font-semibold">
+                    FloatingAX v{updateInfo?.currentVersion ?? "0.3.0"}
+                  </span>{" "}
                   — Creado por{" "}
                   <span className="text-indigo-300 font-semibold">AlexP</span>
                 </div>
@@ -1579,11 +1710,121 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </form>
           )}
+
+          {/* TAB 5: REFERENCES & IMAGE SOURCES */}
+          {tab === "references" && (
+            <div className="space-y-3">
+              <div className="text-[11px] text-indigo-200/95 bg-indigo-500/12 border border-indigo-400/25 rounded-xl px-3 py-2">
+                Fuentes externas utilizadas por <strong>FloatingAX</strong> para
+                descargar portadas frontales, contraportadas, cajas físicas{" "}
+                <strong>Box 3D</strong>, banners, información de juegos y
+                actualizaciones.
+              </div>
+
+              {[
+                {
+                  name: "LaunchBox GamesDB",
+                  badge: "Principal",
+                  badgeClass: "bg-indigo-500/25 border-indigo-400/50 text-indigo-200",
+                  url: "https://gamesdb.launchbox-app.com/",
+                  desc: "Base principal de portadas frontales, contraportadas, lomos, cajas físicas Box 3D PNG, banners y fichas de consola/PC traducidas al español.",
+                },
+                {
+                  name: "Steam Store & CDN",
+                  badge: "PC / Steam",
+                  badgeClass: "bg-sky-500/20 border-sky-400/45 text-sky-200",
+                  url: "https://store.steampowered.com/",
+                  desc: "Biblioteca local de Steam y búsqueda oficial de cápsulas verticales modernas vía IStoreBrowseService.",
+                },
+                {
+                  name: "Epic Games Catalog",
+                  badge: "Epic Games",
+                  badgeClass: "bg-zinc-800 border-white/30 text-white",
+                  url: "https://store.epicgames.com/",
+                  desc: "Catálogo de portadas verticales (OfferImageTall / Thumbnail) para juegos de Epic Games y PC.",
+                },
+                {
+                  name: "SteamGridDB",
+                  badge: "Opcional (API Key)",
+                  badgeClass: "bg-emerald-500/20 border-emerald-400/45 text-emerald-200",
+                  url: "https://www.steamgriddb.com/",
+                  desc: "Portadas verticales personalizadas 600×900 cuando configuras tu API Key gratuita en Sistema y Tiendas.",
+                },
+                {
+                  name: "GitHub Releases · Alexccahuana/FloatingAX",
+                  badge: "Actualizaciones",
+                  badgeClass: "bg-amber-500/20 border-amber-400/45 text-amber-200",
+                  url: "https://github.com/Alexccahuana/FloatingAX/releases",
+                  desc: "Canal oficial de distribución de código fuente y actualizaciones directas (.exe NSIS sin desinstalar manualmente).",
+                },
+              ].map((ref) => (
+                <div
+                  key={ref.name}
+                  className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-white text-xs">
+                        {ref.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-medium ${ref.badgeClass}`}
+                      >
+                        {ref.badge}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-snug">
+                      {ref.desc}
+                    </p>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {ref.url}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void invoke("open_external_url", { url: ref.url })
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/15 border border-white/15 text-[11px] text-white shrink-0"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-indigo-300" />
+                    <span>Abrir</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Footer Author Credit */}
-        <div className="px-4 py-1.5 border-t border-white/[0.07] bg-black/25 flex items-center justify-between text-[10.5px] text-slate-400 shrink-0">
-          <span>FloatingAX v0.2.0 · Lanzador flotante para Windows 11</span>
+        {/* Footer Actions + Author Credit */}
+        <div className="px-4 py-2 border-t border-white/[0.07] bg-black/25 flex items-center justify-between text-[10.5px] text-slate-400 shrink-0 gap-2">
+          <div className="flex items-center gap-2">
+            <span>
+              FloatingAX v{updateInfo?.currentVersion ?? "0.3.0"} · Windows 11
+            </span>
+            {standalone && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void invoke("open_capsule_by_id", { capsuleId: "main" })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/15 border border-white/10 text-slate-200 text-[10.5px]"
+                >
+                  <AppWindow className="w-3 h-3 text-sky-300" />
+                  <span>Abrir Cápsula</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void invoke("open_games_hub")}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/15 border border-white/10 text-slate-200 text-[10.5px]"
+                >
+                  <Gamepad2 className="w-3 h-3 text-indigo-300" />
+                  <span>Abrir Hub de Juegos</span>
+                </button>
+              </>
+            )}
+          </div>
           <span>
             Autor:{" "}
             <strong className="text-indigo-300 font-semibold">AlexP</strong>
