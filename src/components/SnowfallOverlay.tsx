@@ -31,7 +31,7 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
   isVertical = false,
   isLight = false,
 }) => {
-  const count = variant === "hub" ? 34 : 18;
+  const count = variant === "hub" ? 22 : 12;
   const fallDist =
     variant === "hub" ? "520px" : isVertical ? "600px" : "120px";
 
@@ -88,11 +88,8 @@ export const SnowfallOverlay: React.FC<SnowfallOverlayProps> = ({
               height: `${f.sizePx.toFixed(1)}px`,
               opacity: Number(f.opacity.toFixed(2)),
               backgroundColor: isLight
-                ? "rgba(186, 230, 253, 0.95)"
-                : "rgba(248, 250, 255, 0.95)",
-              boxShadow: isLight
-                ? "0 0 6px rgba(56, 189, 248, 0.55)"
-                : "0 0 6px rgba(224, 242, 254, 0.75)",
+                ? "rgba(186, 230, 253, 0.92)"
+                : "rgba(248, 250, 255, 0.92)",
               animationDuration: `${f.durationSec.toFixed(2)}s`,
               animationDelay: `${f.delaySec.toFixed(2)}s`,
               "--snow-drift": `${f.driftPx.toFixed(1)}px`,

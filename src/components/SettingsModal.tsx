@@ -12,6 +12,8 @@ import {
   Image as ImageIcon,
   Keyboard,
   Layers,
+  Maximize2,
+  Minimize2,
   Minus,
   Monitor,
   Moon,
@@ -125,6 +127,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!standalone) return;
+    const syncMax = () => {
+      void getCurrentWebviewWindow()
+        .isMaximized()
+        .then(setIsMaximized)
+        .catch(() => {});
+    };
+    syncMax();
+    window.addEventListener("resize", syncMax);
+    return () => window.removeEventListener("resize", syncMax);
+  }, [standalone]);
 
   const handleCheckUpdates = useCallback(async (quiet = false) => {
     setCheckingUpdate(true);
@@ -397,11 +413,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className={
           standalone
-            ? "w-full h-full rounded-2xl bg-[#111622]/94 backdrop-blur-md border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
-            : "w-[670px] max-h-[458px] rounded-2xl bg-[#111622]/90 backdrop-blur-md border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
+            ? "w-full h-full bg-[#0f1420] border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
+            : "w-[700px] max-h-[500px] rounded-2xl bg-[#111622] border border-white/15 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-200"
         }
       >
-        {/* Modal Header (draggable when standalone window) */}
+        {/* Row 1: Draggable Title Bar + Updater + Maximize + Close */}
         <div
           onMouseDown={(e) => {
             if (
@@ -416,55 +432,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
             }
           }}
-          className={`flex items-center justify-between px-4 py-2.5 border-b border-white/10 shrink-0 gap-2 ${
+          className={`flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-[#0b0f19] shrink-0 gap-2 ${
             standalone ? "cursor-grab active:cursor-grabbing" : ""
           }`}
         >
           <div className="flex items-center gap-2 shrink-0">
             <Settings className="w-4 h-4 text-indigo-400" />
-            <span className="font-semibold text-white">FloatingAX</span>
+            <span className="font-semibold text-white">
+              FloatingAX — Configuración
+            </span>
           </div>
 
-          <div className="flex items-center gap-1 bg-white/[0.04] p-0.5 rounded-xl border border-white/10 overflow-x-auto no-scrollbar">
-            {[
-              { id: "capsule" as const, label: "Cápsula", icon: Sliders },
-              { id: "hub" as const, label: "Hub de Juegos", icon: Gamepad2 },
-              {
-                id: "capsules" as const,
-                label: "Cápsulas y Taskbar",
-                icon: Layers,
-              },
-              {
-                id: "libraries" as const,
-                label: "Sistema y Tiendas",
-                icon: Sparkles,
-              },
-              {
-                id: "references" as const,
-                label: "Referencias",
-                icon: BookOpen,
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
-                    tab === item.id
-                      ? "bg-indigo-500/30 text-white border border-indigo-400/50"
-                      : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Corner Updater Status + Check Button + Close */}
+          {/* Corner Updater Status + Check Button + Maximize + Close */}
           <div className="flex items-center gap-1.5 shrink-0">
             {updateInfo?.hasUpdate ? (
               <button
@@ -496,23 +475,94 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               disabled={checkingUpdate || installingUpdate}
               onClick={() => void handleCheckUpdates(false)}
               title="Buscar actualización en GitHub Releases"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/14 border border-white/10 text-[10.5px] text-slate-200 whitespace-nowrap"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/14 border border-white/10 text-[10.5px] text-slate-200 whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3 h-3 text-sky-300 ${
                   checkingUpdate ? "animate-spin" : ""
                 }`}
               />
-              <span className="hidden sm:inline">Buscar</span>
+              <span>Buscar actualización</span>
             </button>
+
+            {standalone && (
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    void getCurrentWebviewWindow().toggleMaximize();
+                  } catch {
+                    // Ignore outside Tauri
+                  }
+                }}
+                title={isMaximized ? "Restaurar tamaño" : "Maximizar"}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
+              >
+                {isMaximized ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
+              title="Cerrar"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        </div>
+
+        {/* Row 2: Dedicated Scrollable Navigation Tabs Bar (wheel OR click-drag scrollbar) */}
+        <div
+          onWheel={(e) => {
+            if (e.deltaY !== 0) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+          className="w-full overflow-x-auto tabs-scroll px-4 pt-2 pb-1.5 border-b border-white/10 bg-[#0d121d] shrink-0"
+        >
+          <div className="flex items-center gap-1.5 w-max">
+            {[
+              { id: "capsule" as const, label: "Cápsula", icon: Sliders },
+              { id: "hub" as const, label: "Hub de Juegos", icon: Gamepad2 },
+              {
+                id: "capsules" as const,
+                label: "Cápsulas y Taskbar",
+                icon: Layers,
+              },
+              {
+                id: "libraries" as const,
+                label: "Sistema y Tiendas",
+                icon: Sparkles,
+              },
+              {
+                id: "references" as const,
+                label: "Referencias",
+                icon: BookOpen,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    tab === item.id
+                      ? "bg-indigo-500/30 text-white border border-indigo-400/55 shadow-sm"
+                      : "bg-white/[0.03] border border-white/[0.07] text-slate-300 hover:text-white hover:bg-white/[0.08]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1695,7 +1745,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center justify-between pt-1">
                 <div className="text-[11px] text-slate-400">
                   <span className="text-white font-semibold">
-                    FloatingAX v{updateInfo?.currentVersion ?? "0.3.0"}
+                    FloatingAX v{updateInfo?.currentVersion ?? "0.3.1"}
                   </span>{" "}
                   — Creado por{" "}
                   <span className="text-indigo-300 font-semibold">AlexP</span>
@@ -1800,7 +1850,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="px-4 py-2 border-t border-white/[0.07] bg-black/25 flex items-center justify-between text-[10.5px] text-slate-400 shrink-0 gap-2">
           <div className="flex items-center gap-2">
             <span>
-              FloatingAX v{updateInfo?.currentVersion ?? "0.3.0"} · Windows 11
+              FloatingAX v{updateInfo?.currentVersion ?? "0.3.1"} · Windows 11
             </span>
             {standalone && (
               <>

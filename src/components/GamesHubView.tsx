@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   AppWindow,
   ArrowLeft,
@@ -238,7 +239,7 @@ export const GamesHubView: React.FC = () => {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [activeTabId, setActiveTabId] = useState<string>("steam");
   const [pinned, setPinned] = useState<boolean>(false);
-  const [isVisible, setIsVisible] = useState<boolean>(true);
+  const [isVisible, setIsVisible] = useState<boolean>(() => !isTauriEnv());
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isDragHover, setIsDragHover] = useState<boolean>(false);
   const [syncingSteam, setSyncingSteam] = useState<boolean>(false);
@@ -345,6 +346,10 @@ export const GamesHubView: React.FC = () => {
         setPinned(res.gamesPinned);
       }
     });
+    void getCurrentWebviewWindow()
+      .isVisible()
+      .then((v) => setIsVisible(Boolean(v)))
+      .catch(() => {});
 
     void listen<boolean>("window:visibility", (ev) => {
       const vis = Boolean(ev.payload);
@@ -656,6 +661,10 @@ export const GamesHubView: React.FC = () => {
   const hubSnow = effectiveSettings?.hubSnow ?? true;
   const hubShowBadges = effectiveSettings?.hubShowBadges ?? true;
 
+  if (!isVisible && isTauriEnv()) {
+    return null;
+  }
+
   return (
     <div
       onClick={() => {
@@ -757,17 +766,17 @@ export const GamesHubView: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setQuickSettingsOpen((v) => {
-              if (v) setPreviewSettings(null);
-              return !v;
-            });
+            if (isTauriEnv()) {
+              void invoke("open_hub_settings");
+            } else {
+              setQuickSettingsOpen((v) => {
+                if (v) setPreviewSettings(null);
+                return !v;
+              });
+            }
           }}
           title="Personalización y Ajustes"
-          className={`p-1.5 rounded-lg transition-colors ${
-            quickSettingsOpen
-              ? "bg-white/15 text-white"
-              : "text-slate-400 hover:text-white hover:bg-white/[0.08]"
-          }`}
+          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
         >
           <Settings className="w-3.5 h-3.5" />
         </button>

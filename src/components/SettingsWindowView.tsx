@@ -34,7 +34,7 @@ export const SettingsWindowView: React.FC = () => {
 
   if (!config) {
     return (
-      <div className="w-full h-full rounded-2xl bg-[#111622]/95 border border-white/15 flex items-center justify-center text-xs text-slate-300">
+      <div className="w-full h-full bg-[#0f1420] border border-white/15 flex items-center justify-center text-xs text-slate-300">
         Cargando FloatingAX…
       </div>
     );

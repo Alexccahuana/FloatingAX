@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   AppWindow,
   ArrowDown,
@@ -68,7 +69,7 @@ export const CapsuleView: React.FC = () => {
   const [capsuleId, setCapsuleId] = useState<string>("main");
   const capsuleIdRef = useRef<string>("main");
   capsuleIdRef.current = capsuleId;
-  const [isVisible, setIsVisible] = useState<boolean>(true);
+  const [isVisible, setIsVisible] = useState<boolean>(() => !isTauriEnv());
   const [renderPos, setRenderPos] = useState<number>(0);
   const [launchingSlot, setLaunchingSlot] = useState<number | null>(null);
   const [isDragHover, setIsDragHover] = useState<boolean>(false);
@@ -263,6 +264,10 @@ export const CapsuleView: React.FC = () => {
       if (res?.config) setConfig(res.config);
       if (res?.activeCapsuleId) setCapsuleId(res.activeCapsuleId);
     });
+    void getCurrentWebviewWindow()
+      .isVisible()
+      .then((v) => setIsVisible(Boolean(v)))
+      .catch(() => {});
 
     void listen<boolean>("window:visibility", (ev) => {
       const visible = Boolean(ev.payload);
@@ -526,6 +531,10 @@ export const CapsuleView: React.FC = () => {
       : position === "right"
       ? "mr-2"
       : "mb-2";
+
+  if (!isVisible && isTauriEnv()) {
+    return null;
+  }
 
   return (
     <div

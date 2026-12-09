@@ -48,7 +48,8 @@ use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, DragDropEvent, Emitter, Manager, WebviewWindow, WindowEvent,
+    AppHandle, DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -156,6 +157,51 @@ pub fn toggle_capsule_window(app: &AppHandle, capsule_id: Option<&str>) {
     show_capsule_window(app, capsule_id);
 }
 
+fn ensure_games_window(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(existing) = app.get_webview_window("games") {
+        return Some(existing);
+    }
+    let (hub_theme, hub_opacity, hub_acrylic, gw, gh) = app
+        .state::<AppState>()
+        .config
+        .lock()
+        .map(|c| {
+            (
+                c.settings.hub_theme.clone(),
+                c.settings.hub_opacity,
+                c.settings.hub_acrylic,
+                c.settings.hub_width.clamp(640.0, 1600.0),
+                c.settings.hub_height.clamp(420.0, 1000.0),
+            )
+        })
+        .unwrap_or_else(|_| ("dark".to_string(), 0.55, false, 760.0, 490.0));
+
+    let win = WebviewWindowBuilder::new(
+        app,
+        "games",
+        WebviewUrl::App("index.html?view=games".into()),
+    )
+    .title("FloatingAX Games Hub")
+    .inner_size(gw, gh)
+    .min_inner_size(640.0, 420.0)
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .visible(false)
+    .build()
+    .ok()?;
+
+    configure_hub_glass(&win);
+    apply_hub_theme_and_opacity(&win, &hub_theme, hub_opacity, hub_acrylic);
+    position_above_taskbar(&win, gw, gh);
+    Some(win)
+}
+
 pub fn show_games_window(app: &AppHandle) {
     let state = app.state::<AppState>();
 
@@ -165,7 +211,7 @@ pub fn show_games_window(app: &AppHandle) {
         }
     }
 
-    if let Some(win) = app.get_webview_window("games") {
+    if let Some(win) = ensure_games_window(app) {
         if !state.is_window_pinned("games") {
             let (gw, gh) = hub_dimensions_from_state(app);
             position_above_taskbar(&win, gw, gh);
@@ -177,7 +223,29 @@ pub fn show_games_window(app: &AppHandle) {
 }
 
 pub fn show_startup_toast(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("toast") {
+    let win = app.get_webview_window("toast").or_else(|| {
+        WebviewWindowBuilder::new(
+            app,
+            "toast",
+            WebviewUrl::App("index.html?view=toast".into()),
+        )
+        .title("FloatingAX Status")
+        .inner_size(190.0, 42.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .build()
+        .ok()
+    });
+
+    if let Some(win) = win {
         position_top_center(&win, 186.0, 40.0);
         let _ = win.set_ignore_cursor_events(true);
         let _ = win.show();
@@ -185,7 +253,7 @@ pub fn show_startup_toast(app: &AppHandle) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(2600));
             if let Some(w) = app_clone.get_webview_window("toast") {
-                let _ = w.hide();
+                let _ = w.destroy();
             }
         });
     }
@@ -193,11 +261,33 @@ pub fn show_startup_toast(app: &AppHandle) {
 
 pub fn show_settings_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
-        if !win.is_visible().unwrap_or(false) {
-            position_centered(&win, 740.0, 540.0);
-        }
         let _ = win.emit("settings:opened", ());
         let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+
+    if let Ok(win) = WebviewWindowBuilder::new(
+        app,
+        "settings",
+        WebviewUrl::App("index.html?view=settings".into()),
+    )
+    .title("FloatingAX — Configuración")
+    .inner_size(900.0, 620.0)
+    .min_inner_size(640.0, 460.0)
+    .resizable(true)
+    .maximizable(true)
+    .minimizable(true)
+    .decorations(false)
+    .transparent(false)
+    .always_on_top(false)
+    .skip_taskbar(false)
+    .shadow(true)
+    .visible(false)
+    .build()
+    {
+        position_centered(&win, 900.0, 620.0);
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -219,18 +309,12 @@ fn dispatch_launch_target(
     app: &AppHandle,
     target: Option<LaunchTarget>,
     _silent: bool,
-    is_startup: bool,
+    _is_startup: bool,
 ) {
     match target {
         Some(LaunchTarget::Games) => show_games_window(app),
         Some(LaunchTarget::Capsule(id)) => show_capsule_window(app, Some(&id)),
-        None => {
-            if is_startup {
-                show_startup_toast(app);
-            } else {
-                show_settings_window(app);
-            }
-        }
+        None => show_startup_toast(app),
     }
 }
 
@@ -530,7 +614,11 @@ fn get_initial_state(state: tauri::State<'_, AppState>) -> InitialStatePayload {
 
 #[tauri::command]
 fn hide_window(window: WebviewWindow) {
-    hide_launcher_window(&window);
+    if window.label() == "settings" || window.label() == "toast" {
+        let _ = window.destroy();
+    } else {
+        hide_launcher_window(&window);
+    }
 }
 
 #[tauri::command]
@@ -2436,24 +2524,6 @@ pub fn run() {
                 );
             }
 
-            if let Some(games_win) = app.get_webview_window("games") {
-                configure_hub_glass(&games_win);
-                apply_hub_theme_and_opacity(
-                    &games_win,
-                    &cfg_snap.settings.hub_theme,
-                    cfg_snap.settings.hub_opacity,
-                    cfg_snap.settings.hub_acrylic,
-                );
-                let gw = cfg_snap.settings.hub_width.clamp(640.0, 1600.0);
-                let gh = cfg_snap.settings.hub_height.clamp(420.0, 1000.0);
-                position_above_taskbar(&games_win, gw, gh);
-            }
-
-            if let Some(settings_win) = app.get_webview_window("settings") {
-                configure_hub_glass(&settings_win);
-                apply_hub_theme_and_opacity(&settings_win, "dark", 0.88, false);
-            }
-
             setup_tray(&handle)?;
 
             let _ = apply_all_global_shortcuts(&handle, &cfg_snap);
@@ -2521,10 +2591,14 @@ pub fn run() {
                 }
             }
             WindowEvent::CloseRequested { api, .. } => {
+                let label = window.label();
+                if label == "settings" || label == "toast" {
+                    return;
+                }
                 let state = window.state::<AppState>();
                 if !state.quitting.load(Ordering::Relaxed) {
                     api.prevent_close();
-                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                    if let Some(wv) = window.app_handle().get_webview_window(label) {
                         hide_launcher_window(&wv);
                     }
                 }
