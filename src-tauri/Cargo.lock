@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "floatingax"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "dirs 7.0.0",
  "image",

@@ -105,8 +105,40 @@ pub fn hide_launcher_window(window: &WebviewWindow) {
     }
 }
 
+fn schedule_blur_hide_check(app: AppHandle, label: String) {
+    if label != "capsule" && label != "games" {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(125));
+        let state = app.state::<AppState>();
+        if state.quitting.load(Ordering::Relaxed)
+            || state.suppress_blur_hide.load(Ordering::Relaxed)
+            || state.is_window_pinned(&label)
+        {
+            return;
+        }
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = app2.state::<AppState>();
+            if st.quitting.load(Ordering::Relaxed)
+                || st.suppress_blur_hide.load(Ordering::Relaxed)
+                || st.is_window_pinned(&label)
+            {
+                return;
+            }
+            if let Some(wv) = app2.get_webview_window(&label) {
+                if wv.is_visible().unwrap_or(false) && !wv.is_focused().unwrap_or(false) {
+                    hide_launcher_window(&wv);
+                }
+            }
+        });
+    });
+}
+
 pub fn show_capsule_window(app: &AppHandle, capsule_id: Option<&str>) {
     let state = app.state::<AppState>();
+    state.suppress_blur_hide.store(false, Ordering::Relaxed);
 
     if let Some(id) = capsule_id {
         if let Ok(mut active) = state.active_capsule_id.lock() {
@@ -131,6 +163,7 @@ pub fn show_capsule_window(app: &AppHandle, capsule_id: Option<&str>) {
         position_capsule_window(&win, &pos, w, h, acrylic, false, true);
         let _ = win.emit("capsule:select", &current_id);
         let _ = win.emit("window:visibility", true);
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -157,53 +190,9 @@ pub fn toggle_capsule_window(app: &AppHandle, capsule_id: Option<&str>) {
     show_capsule_window(app, capsule_id);
 }
 
-fn ensure_games_window(app: &AppHandle) -> Option<WebviewWindow> {
-    if let Some(existing) = app.get_webview_window("games") {
-        return Some(existing);
-    }
-    let (hub_theme, hub_opacity, hub_acrylic, gw, gh) = app
-        .state::<AppState>()
-        .config
-        .lock()
-        .map(|c| {
-            (
-                c.settings.hub_theme.clone(),
-                c.settings.hub_opacity,
-                c.settings.hub_acrylic,
-                c.settings.hub_width.clamp(640.0, 1600.0),
-                c.settings.hub_height.clamp(420.0, 1000.0),
-            )
-        })
-        .unwrap_or_else(|_| ("dark".to_string(), 0.55, false, 760.0, 490.0));
-
-    let win = WebviewWindowBuilder::new(
-        app,
-        "games",
-        WebviewUrl::App("index.html?view=games".into()),
-    )
-    .title("FloatingAX Games Hub")
-    .inner_size(gw, gh)
-    .min_inner_size(640.0, 420.0)
-    .resizable(true)
-    .maximizable(false)
-    .minimizable(false)
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .shadow(false)
-    .visible(false)
-    .build()
-    .ok()?;
-
-    configure_hub_glass(&win);
-    apply_hub_theme_and_opacity(&win, &hub_theme, hub_opacity, hub_acrylic);
-    position_above_taskbar(&win, gw, gh);
-    Some(win)
-}
-
 pub fn show_games_window(app: &AppHandle) {
     let state = app.state::<AppState>();
+    state.suppress_blur_hide.store(false, Ordering::Relaxed);
 
     if let Some(capsule_win) = app.get_webview_window("capsule") {
         if capsule_win.is_visible().unwrap_or(false) && !state.is_window_pinned("capsule") {
@@ -211,21 +200,113 @@ pub fn show_games_window(app: &AppHandle) {
         }
     }
 
-    if let Some(win) = ensure_games_window(app) {
+    if let Some(win) = app.get_webview_window("games") {
         if !state.is_window_pinned("games") {
             let (gw, gh) = hub_dimensions_from_state(app);
             position_above_taskbar(&win, gw, gh);
         }
         let _ = win.emit("window:visibility", true);
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+        return;
     }
+
+    if state
+        .creating_games
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        let (hub_theme, hub_opacity, hub_acrylic, gw, gh) = app_clone
+            .state::<AppState>()
+            .config
+            .lock()
+            .map(|c| {
+                (
+                    c.settings.hub_theme.clone(),
+                    c.settings.hub_opacity,
+                    c.settings.hub_acrylic,
+                    c.settings.hub_width.clamp(640.0, 1600.0),
+                    c.settings.hub_height.clamp(420.0, 1000.0),
+                )
+            })
+            .unwrap_or_else(|_| ("dark".to_string(), 0.55, false, 760.0, 490.0));
+
+        let build_res = WebviewWindowBuilder::new(
+            &app_clone,
+            "games",
+            WebviewUrl::App("index.html?view=games".into()),
+        )
+        .title("FloatingAX Games Hub")
+        .inner_size(gw, gh)
+        .min_inner_size(640.0, 420.0)
+        .resizable(true)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .visible(false)
+        .build();
+
+        app_clone
+            .state::<AppState>()
+            .creating_games
+            .store(false, Ordering::SeqCst);
+
+        if let Ok(win) = build_res {
+            configure_hub_glass(&win);
+            apply_hub_theme_and_opacity(&win, &hub_theme, hub_opacity, hub_acrylic);
+            position_above_taskbar(&win, gw, gh);
+            let _ = win.emit("window:visibility", true);
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    });
+}
+
+fn schedule_toast_autoclose(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(2600));
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = app_main.get_webview_window("toast") {
+                let _ = w.hide();
+                let _ = w.close();
+            }
+        });
+    });
 }
 
 pub fn show_startup_toast(app: &AppHandle) {
-    let win = app.get_webview_window("toast").or_else(|| {
-        WebviewWindowBuilder::new(
-            app,
+    if let Some(win) = app.get_webview_window("toast") {
+        position_top_center(&win, 186.0, 40.0);
+        let _ = win.set_ignore_cursor_events(true);
+        let _ = win.show();
+        schedule_toast_autoclose(app.clone());
+        return;
+    }
+
+    let state = app.state::<AppState>();
+    if state
+        .creating_toast
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        let build_res = WebviewWindowBuilder::new(
+            &app_clone,
             "toast",
             WebviewUrl::App("index.html?view=toast".into()),
         )
@@ -241,25 +322,36 @@ pub fn show_startup_toast(app: &AppHandle) {
         .shadow(false)
         .focused(false)
         .visible(false)
-        .build()
-        .ok()
-    });
+        .build();
 
-    if let Some(win) = win {
-        position_top_center(&win, 186.0, 40.0);
-        let _ = win.set_ignore_cursor_events(true);
-        let _ = win.show();
-        let app_clone = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(2600));
-            if let Some(w) = app_clone.get_webview_window("toast") {
-                let _ = w.destroy();
-            }
-        });
-    }
+        app_clone
+            .state::<AppState>()
+            .creating_toast
+            .store(false, Ordering::SeqCst);
+
+        if let Ok(win) = build_res {
+            position_top_center(&win, 186.0, 40.0);
+            let _ = win.set_ignore_cursor_events(true);
+            let _ = win.show();
+            schedule_toast_autoclose(app_clone);
+        }
+    });
 }
 
 pub fn show_settings_window(app: &AppHandle) {
+    let state = app.state::<AppState>();
+
+    if let Some(capsule_win) = app.get_webview_window("capsule") {
+        if capsule_win.is_visible().unwrap_or(false) && !state.is_window_pinned("capsule") {
+            hide_launcher_window(&capsule_win);
+        }
+    }
+    if let Some(games_win) = app.get_webview_window("games") {
+        if games_win.is_visible().unwrap_or(false) && !state.is_window_pinned("games") {
+            hide_launcher_window(&games_win);
+        }
+    }
+
     if let Some(win) = app.get_webview_window("settings") {
         let _ = win.emit("settings:opened", ());
         let _ = win.unminimize();
@@ -268,29 +360,46 @@ pub fn show_settings_window(app: &AppHandle) {
         return;
     }
 
-    if let Ok(win) = WebviewWindowBuilder::new(
-        app,
-        "settings",
-        WebviewUrl::App("index.html?view=settings".into()),
-    )
-    .title("FloatingAX — Configuración")
-    .inner_size(900.0, 620.0)
-    .min_inner_size(640.0, 460.0)
-    .resizable(true)
-    .maximizable(true)
-    .minimizable(true)
-    .decorations(false)
-    .transparent(false)
-    .always_on_top(false)
-    .skip_taskbar(false)
-    .shadow(true)
-    .visible(false)
-    .build()
+    if state
+        .creating_settings
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
     {
-        position_centered(&win, 900.0, 620.0);
-        let _ = win.show();
-        let _ = win.set_focus();
+        return;
     }
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        let build_res = WebviewWindowBuilder::new(
+            &app_clone,
+            "settings",
+            WebviewUrl::App("index.html?view=settings".into()),
+        )
+        .title("FloatingAX — Configuración")
+        .inner_size(900.0, 620.0)
+        .min_inner_size(640.0, 460.0)
+        .resizable(true)
+        .maximizable(true)
+        .minimizable(true)
+        .decorations(false)
+        .transparent(false)
+        .always_on_top(false)
+        .skip_taskbar(false)
+        .shadow(true)
+        .visible(false)
+        .build();
+
+        app_clone
+            .state::<AppState>()
+            .creating_settings
+            .store(false, Ordering::SeqCst);
+
+        if let Ok(win) = build_res {
+            position_centered(&win, 900.0, 620.0);
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    });
 }
 
 pub fn toggle_games_window(app: &AppHandle) {
@@ -613,12 +722,32 @@ fn get_initial_state(state: tauri::State<'_, AppState>) -> InitialStatePayload {
 }
 
 #[tauri::command]
-fn hide_window(window: WebviewWindow) {
-    if window.label() == "settings" || window.label() == "toast" {
-        let _ = window.destroy();
+async fn hide_window(app: AppHandle, window: WebviewWindow) {
+    let label = window.label().to_string();
+    if label == "settings" || label == "toast" {
+        let _ = window.hide();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(35));
+            let app_main = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Some(w) = app_main.get_webview_window(&label) {
+                    let _ = w.close();
+                }
+            });
+        });
     } else {
-        hide_launcher_window(&window);
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = app_main.get_webview_window(&label) {
+                hide_launcher_window(&w);
+            }
+        });
     }
+}
+
+#[tauri::command]
+fn notify_window_blur(window: WebviewWindow) {
+    schedule_blur_hide_check(window.app_handle().clone(), window.label().to_string());
 }
 
 #[tauri::command]
@@ -2098,12 +2227,12 @@ fn open_capsule_by_id(app: AppHandle, capsule_id: String) {
 }
 
 #[tauri::command]
-fn open_hub_settings(app: AppHandle) {
+async fn open_hub_settings(app: AppHandle) {
     show_settings_window(&app);
 }
 
 #[tauri::command]
-fn open_games_hub(app: AppHandle) {
+async fn open_games_hub(app: AppHandle) {
     show_games_window(&app);
 }
 
@@ -2661,32 +2790,14 @@ pub fn run() {
                 }
             }
             WindowEvent::Focused(false) => {
-                let app = window.app_handle().clone();
-                let label = window.label().to_string();
-                if label != "capsule" && label != "games" {
-                    return;
-                }
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(125));
-                    let state = app.state::<AppState>();
-                    if state.quitting.load(Ordering::Relaxed)
-                        || state.suppress_blur_hide.load(Ordering::Relaxed)
-                        || state.is_window_pinned(&label)
-                    {
-                        return;
-                    }
-                    if let Some(wv) = app.get_webview_window(&label) {
-                        if wv.is_visible().unwrap_or(false) && !wv.is_focused().unwrap_or(false) {
-                            hide_launcher_window(&wv);
-                        }
-                    }
-                });
+                schedule_blur_hide_check(window.app_handle().clone(), window.label().to_string());
             }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             get_initial_state,
             hide_window,
+            notify_window_blur,
             set_window_pinned,
             set_blur_guard,
             set_capsule_acrylic_mode,

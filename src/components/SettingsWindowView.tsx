@@ -17,7 +17,15 @@ export const SettingsWindowView: React.FC = () => {
       "settings:config-updated",
       (ev) => setConfig(ev.payload.config)
     );
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        void invoke("hide_window");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.removeEventListener("keydown", onKeyDown);
       void unlisten.then((fn) => fn());
     };
   }, []);

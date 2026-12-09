@@ -432,7 +432,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }
             }
           }}
-          className={`flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-[#0b0f19] shrink-0 gap-2 ${
+          className={`relative z-50 flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-[#0b0f19] shrink-0 gap-2 ${
             standalone ? "cursor-grab active:cursor-grabbing" : ""
           }`}
         >
@@ -444,7 +444,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Corner Updater Status + Check Button + Maximize + Close */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative z-50 pr-1 flex items-center gap-1.5 shrink-0">
             {updateInfo?.hasUpdate ? (
               <button
                 type="button"
@@ -1745,7 +1745,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex items-center justify-between pt-1">
                 <div className="text-[11px] text-slate-400">
                   <span className="text-white font-semibold">
-                    FloatingAX v{updateInfo?.currentVersion ?? "0.3.1"}
+                    FloatingAX v{updateInfo?.currentVersion ?? "0.3.2"}
                   </span>{" "}
                   — Creado por{" "}
                   <span className="text-indigo-300 font-semibold">AlexP</span>
@@ -1850,7 +1850,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="px-4 py-2 border-t border-white/[0.07] bg-black/25 flex items-center justify-between text-[10.5px] text-slate-400 shrink-0 gap-2">
           <div className="flex items-center gap-2">
             <span>
-              FloatingAX v{updateInfo?.currentVersion ?? "0.3.1"} · Windows 11
+              FloatingAX v{updateInfo?.currentVersion ?? "0.3.2"} · Windows 11
             </span>
             {standalone && (
               <>

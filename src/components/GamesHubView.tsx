@@ -240,6 +240,7 @@ export const GamesHubView: React.FC = () => {
   const [activeTabId, setActiveTabId] = useState<string>("steam");
   const [pinned, setPinned] = useState<boolean>(false);
   const [isVisible, setIsVisible] = useState<boolean>(() => !isTauriEnv());
+  const visReceivedRef = useRef<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isDragHover, setIsDragHover] = useState<boolean>(false);
   const [syncingSteam, setSyncingSteam] = useState<boolean>(false);
@@ -348,10 +349,15 @@ export const GamesHubView: React.FC = () => {
     });
     void getCurrentWebviewWindow()
       .isVisible()
-      .then((v) => setIsVisible(Boolean(v)))
+      .then((v) => {
+        if (!visReceivedRef.current) {
+          setIsVisible(Boolean(v));
+        }
+      })
       .catch(() => {});
 
     void listen<boolean>("window:visibility", (ev) => {
+      visReceivedRef.current = true;
       const vis = Boolean(ev.payload);
       setIsVisible(vis);
       if (!vis) {
@@ -372,7 +378,11 @@ export const GamesHubView: React.FC = () => {
     });
 
     void listen("games:open-settings", () => {
-      setQuickSettingsOpen(true);
+      if (isTauriEnv()) {
+        void invoke("open_hub_settings");
+      } else {
+        setQuickSettingsOpen(true);
+      }
     }).then((fn) => {
       unlistenSettings = fn;
     });
@@ -396,7 +406,13 @@ export const GamesHubView: React.FC = () => {
       unlistenDrop = fn;
     });
 
+    const onWindowBlur = () => {
+      void invoke("notify_window_blur");
+    };
+    window.addEventListener("blur", onWindowBlur);
+
     return () => {
+      window.removeEventListener("blur", onWindowBlur);
       unlistenVis?.();
       unlistenCfg?.();
       unlistenDrag?.();
@@ -661,10 +677,6 @@ export const GamesHubView: React.FC = () => {
   const hubSnow = effectiveSettings?.hubSnow ?? true;
   const hubShowBadges = effectiveSettings?.hubShowBadges ?? true;
 
-  if (!isVisible && isTauriEnv()) {
-    return null;
-  }
-
   return (
     <div
       onClick={() => {
@@ -733,8 +745,8 @@ export const GamesHubView: React.FC = () => {
         <span className="text-[9.5px] text-slate-400">· por AlexP</span>
       </div>
 
-      {/* Top-right Drag (when pinned), Pin & Settings icons */}
-      <div className="absolute top-2.5 right-3.5 z-20 flex items-center gap-1">
+      {/* Top-right Drag (when pinned), Pin, Settings & Close icons */}
+      <div className="absolute top-2.5 right-3.5 z-30 flex items-center gap-1.5">
         {pinned && (
           <button
             type="button"
@@ -780,6 +792,18 @@ export const GamesHubView: React.FC = () => {
         >
           <Settings className="w-3.5 h-3.5" />
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (isTauriEnv()) {
+              void invoke("hide_window");
+            }
+          }}
+          title="Cerrar Hub de Juegos (Esc)"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-200 hover:bg-rose-500/20 transition-colors"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {/* Header Pill Tabs (draggable when pinned if grabbing empty header space) */}
@@ -797,7 +821,7 @@ export const GamesHubView: React.FC = () => {
           const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
           if (d !== 0) cycleTab(d > 0 ? 1 : -1);
         }}
-        className={`relative z-10 pt-4 pb-2 px-24 flex items-center justify-center gap-2 overflow-x-auto no-scrollbar shrink-0 ${
+        className={`relative z-10 pt-4 pb-2 px-36 flex items-center justify-center gap-2 overflow-x-auto no-scrollbar shrink-0 ${
           pinned ? "cursor-grab active:cursor-grabbing" : ""
         }`}
       >

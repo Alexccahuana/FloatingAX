@@ -70,6 +70,9 @@ export const CapsuleView: React.FC = () => {
   const capsuleIdRef = useRef<string>("main");
   capsuleIdRef.current = capsuleId;
   const [isVisible, setIsVisible] = useState<boolean>(() => !isTauriEnv());
+  const visReceivedRef = useRef<boolean>(false);
+  const [brokenIcons, setBrokenIcons] = useState<Record<string, boolean>>({});
+  const retriedIconsRef = useRef<Set<string>>(new Set());
   const [renderPos, setRenderPos] = useState<number>(0);
   const [launchingSlot, setLaunchingSlot] = useState<number | null>(null);
   const [isDragHover, setIsDragHover] = useState<boolean>(false);
@@ -266,10 +269,15 @@ export const CapsuleView: React.FC = () => {
     });
     void getCurrentWebviewWindow()
       .isVisible()
-      .then((v) => setIsVisible(Boolean(v)))
+      .then((v) => {
+        if (!visReceivedRef.current) {
+          setIsVisible(Boolean(v));
+        }
+      })
       .catch(() => {});
 
     void listen<boolean>("window:visibility", (ev) => {
+      visReceivedRef.current = true;
       const visible = Boolean(ev.payload);
       setIsVisible(visible);
       if (!visible) {
@@ -305,6 +313,7 @@ export const CapsuleView: React.FC = () => {
 
     void listen<ConfigUpdatedPayload>("capsule:config-updated", (ev) => {
       if (ev.payload?.config) {
+        setBrokenIcons({});
         setConfig(ev.payload.config);
         const focusId = ev.payload.focusItemId;
         if (focusId) {
@@ -327,8 +336,14 @@ export const CapsuleView: React.FC = () => {
       unlistenDrag = fn;
     });
 
+    const onWindowBlur = () => {
+      void invoke("notify_window_blur");
+    };
+    window.addEventListener("blur", onWindowBlur);
+
     return () => {
       stopAnimation();
+      window.removeEventListener("blur", onWindowBlur);
       unlistenVis?.();
       unlistenSelect?.();
       unlistenCfg?.();
@@ -531,10 +546,6 @@ export const CapsuleView: React.FC = () => {
       : position === "right"
       ? "mr-2"
       : "mb-2";
-
-  if (!isVisible && isTauriEnv()) {
-    return null;
-  }
 
   return (
     <div
@@ -896,11 +907,50 @@ export const CapsuleView: React.FC = () => {
                       />
                     )}
                     <div className="relative w-[33px] h-[33px] flex items-center justify-center">
-                      {item.iconPath ? (
+                      {item.iconPath && !brokenIcons[item.id] ? (
                         <img
                           src={convertFileSrc(item.iconPath)}
                           alt={item.name}
                           draggable={false}
+                          onError={() => {
+                            setBrokenIcons((prev) => ({
+                              ...prev,
+                              [item.id]: true,
+                            }));
+                            if (
+                              isTauriEnv() &&
+                              !retriedIconsRef.current.has(item.id)
+                            ) {
+                              retriedIconsRef.current.add(item.id);
+                              void invoke<string | null>("ensure_icon", {
+                                path: item.target,
+                              })
+                                .then((repaired) => {
+                                  if (repaired) {
+                                    setConfig((prev) => {
+                                      if (!prev) return prev;
+                                      return {
+                                        ...prev,
+                                        capsules: prev.capsules.map((c) => ({
+                                          ...c,
+                                          items: c.items.map((it) =>
+                                            it.id === item.id
+                                              ? { ...it, iconPath: repaired }
+                                              : it
+                                          ),
+                                        })),
+                                      };
+                                    });
+                                    setBrokenIcons((prev) => {
+                                      const next = { ...prev };
+                                      delete next[item.id];
+                                      return next;
+                                    });
+                                  }
+                                })
+                                .catch(() => {});
+                            }
+                          }}
                           className="w-full h-full object-contain select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
                         />
                       ) : (

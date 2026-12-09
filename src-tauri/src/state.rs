@@ -18,6 +18,9 @@ pub struct AppState {
     pub capsule_pinned: AtomicBool,
     pub games_pinned: AtomicBool,
     pub suppress_blur_hide: AtomicBool,
+    pub creating_games: AtomicBool,
+    pub creating_settings: AtomicBool,
+    pub creating_toast: AtomicBool,
     pub quitting: AtomicBool,
 }
 
@@ -30,6 +33,9 @@ impl AppState {
             capsule_pinned: AtomicBool::new(false),
             games_pinned: AtomicBool::new(false),
             suppress_blur_hide: AtomicBool::new(false),
+            creating_games: AtomicBool::new(false),
+            creating_settings: AtomicBool::new(false),
+            creating_toast: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
         }
     }
